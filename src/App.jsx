@@ -150,8 +150,8 @@ export default function App() {
       try {
         setConnection('connecting');
         setFeedError('');
-        const response = await fetch(\`https://data-api.binance.vision/api/v3/klines?symbol=\${SYMBOLS[asset]}&interval=\${interval}&limit=120\`);
-        if (!response.ok) throw new Error(\`Fonte respondeu HTTP \${response.status}\`);
+        const response = await fetch(`https://data-api.binance.vision/api/v3/klines?symbol=${SYMBOLS[asset]}&interval=${interval}&limit=120`);
+        if (!response.ok) throw new Error(`Fonte respondeu HTTP ${response.status}`);
         const rows = await response.json();
         if (!active) return;
         const parsed = rows.map(row => ({
@@ -173,7 +173,7 @@ export default function App() {
     function connect() {
       if (!active) return;
       try {
-        socket = new WebSocket(\`wss://data-stream.binance.vision/ws/\${symbol}@kline_\${interval}\`);
+        socket = new WebSocket(`wss://data-stream.binance.vision/ws/${symbol}@kline_${interval}`);
         socket.onopen = () => { if (active) { setConnection('live'); setFeedError(''); } };
         socket.onmessage = event => {
           if (!active) return;
@@ -235,10 +235,10 @@ export default function App() {
 
   useEffect(() => {
     if (!alertsEnabled || analysis.direction === 'wait' || !analysis.candleTime) return;
-    const key = \`\${asset}-\${interval}-\${analysis.candleTime}-\${analysis.direction}\`;
+    const key = `${asset}-${interval}-${analysis.candleTime}-${analysis.direction}`;
     if (lastAlertRef.current === key) return;
     lastAlertRef.current = key;
-    const message = \`\${asset}/USDT · \${analysis.signal} · candle fechado\`;
+    const message = `${asset}/USDT · ${analysis.signal} · candle fechado`;
     setAlertMessage(message);
     if ('Notification' in window && Notification.permission === 'granted') {
       new Notification('STARK TRADE AI', { body: message });
@@ -262,7 +262,7 @@ export default function App() {
   function addTrade(result) {
     const pnlValue = result === 'win' ? stake * 0.8 : -stake;
     setTrades(previous => [{
-      id: \`\${Date.now()}-\${Math.random()}\`, result, pnl: pnlValue,
+      id: `${Date.now()}-${Math.random()}`, result, pnl: pnlValue,
       time: new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
     }, ...previous]);
   }
@@ -274,7 +274,7 @@ export default function App() {
           <div className="logo">S</div>
           <div><b>STARK <span>TRADE AI</span></b><small>CENTRAL DE ANÁLISE</small></div>
         </div>
-        <div className={\`status \${live ? 'connected' : 'disconnected'}\`}><i /> {live ? 'DADOS AO VIVO' : connection === 'connecting' || connection === 'reconnecting' ? 'CONECTANDO' : 'SEM CONEXÃO'}</div>
+        <div className={`status ${live ? 'connected' : 'disconnected'}`}><i /> {live ? 'DADOS AO VIVO' : connection === 'connecting' || connection === 'reconnecting' ? 'CONECTANDO' : 'SEM CONEXÃO'}</div>
       </header>
 
       <section className="hero">
@@ -295,7 +295,7 @@ export default function App() {
 
       <section className="panel chartPanel">
         <div className="panelHead">
-          <div><small className="eyebrow">COTAÇÃO PÚBLICA · BINANCE</small><h2>{asset}/USDT <span className="muted">{currentPrice == null ? '· carregando' : \`· $\${money(currentPrice)}\`}</span></h2></div>
+          <div><small className="eyebrow">COTAÇÃO PÚBLICA · BINANCE</small><h2>{asset}/USDT <span className="muted">{currentPrice == null ? '· carregando' : `· $${money(currentPrice)}`}</span></h2></div>
           <div className="marketSelectors">
             <select aria-label="Ativo" value={asset} onChange={event => setAsset(event.target.value)}>
               <option value="LTC">LTC</option><option value="BTC">BTC</option><option value="ETH">ETH</option>
@@ -323,12 +323,12 @@ export default function App() {
       </section>
 
       <section className="panel ai">
-        <div className="aiTitle"><BrainCircuit /><div><h2>STARK AI ANALYST</h2><small>CONFIRMAÇÃO TÉCNICA AUTOMÁTICA</small></div><span className={\`pill \${analysis.direction}\`}>{analysis.direction === 'up' ? 'ALTA' : analysis.direction === 'down' ? 'BAIXA' : 'AGUARDAR'}</span></div>
-        <div className={\`analysis signalBox \${analysis.direction}\`}>
+        <div className="aiTitle"><BrainCircuit /><div><h2>STARK AI ANALYST</h2><small>CONFIRMAÇÃO TÉCNICA AUTOMÁTICA</small></div><span className={`pill ${analysis.direction}`}>{analysis.direction === 'up' ? 'ALTA' : analysis.direction === 'down' ? 'BAIXA' : 'AGUARDAR'}</span></div>
+        <div className={`analysis signalBox ${analysis.direction}`}>
           <div className="signal">{analysis.signal}</div>
           <p>{analysis.reason}</p>
           <div className="score"><span>Critérios alinhados (não é probabilidade)</span><b>{analysis.score}%</b></div>
-          <div className="scoreBar"><i style={{ width: \`\${analysis.score}%\` }} /></div>
+          <div className="scoreBar"><i style={{ width: `${analysis.score}%` }} /></div>
         </div>
         <div className="checks">
           <span><ScanLine /> EMA 9 / EMA 21 <b>{analysis.fast && analysis.slow ? (analysis.fast > analysis.slow ? 'ALTA' : 'BAIXA') : '—'}</b></span>
