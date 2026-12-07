@@ -38,6 +38,7 @@ const twelveIntervals = new Map([['1m','1min'],['5m','5min'],['15m','15min']]);
 app.get('/api/providers/twelvedata/status', (_req, res) => {
   res.json({
     configured: Boolean(process.env.TWELVEDATA_API_KEY),
+    internalDisplayEnabled: process.env.TWELVEDATA_INTERNAL_DISPLAY_LICENSE === 'true',
     provider: 'Twelve Data',
     supportedMarkets: ['forex','crypto','US equities'],
     commodities: 'not included in the documented Basic free plan',
@@ -47,6 +48,7 @@ app.get('/api/providers/twelvedata/status', (_req, res) => {
 
 app.get('/api/providers/twelvedata/candles', async (req, res) => {
   const apiKey = process.env.TWELVEDATA_API_KEY;
+  if (process.env.TWELVEDATA_INTERNAL_DISPLAY_LICENSE !== 'true') return res.status(403).json({ error: 'Exibição de cotações Twelve Data desativada. O plano Basic gratuito permite uso interno não exibido; habilite somente com uma licença pessoal que permita exibição interna.' });
   if (!apiKey) return res.status(503).json({ error: 'Fonte multimercado ainda não configurada. Adicione TWELVEDATA_API_KEY nas variáveis privadas do Render.' });
   const requested = String(req.query.symbol || '').trim().toUpperCase();
   const symbol = TWELVE_SYMBOLS.get(requested);
