@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import PaperTrading from './PaperTrading.jsx';
+import AssetsCatalog from './AssetsCatalog.jsx';
 import {
   AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid
 } from 'recharts';
@@ -221,6 +222,7 @@ export default function App() {
   const [stake, setStake] = useState(1);
   const [trades, setTrades] = useState(() => safeRead('stark-sim-trades', []));
   const [asset, setAsset] = useState('BTC');
+  const [externalAsset, setExternalAsset] = useState(null);
   const [interval, setInterval] = useState('1m');
   const [universe, setUniverse] = useState([]);
   const [scanResults, setScanResults] = useState({});
@@ -352,14 +354,23 @@ export default function App() {
     return () => { active = false; if (timer) clearTimeout(timer); };
   }, []);
 
-  const selectedSymbol = asset + 'USDT';
+  const selectedSymbol = externalAsset ? externalAsset.symbol : asset + 'USDT';
   useEffect(() => {
     let active = true;
     let timer;
     async function loadHistory() {
       try {
-        const response = await marketFetch('/klines?symbol=' + selectedSymbol + '&interval=' + interval + '&limit=120');
-        const rows = await response.json();
+        let rows;
+        if (externalAsset) {
+          const response = await fetch('/api/providers/twelvedata/candles?symbol=' + encodeURIComponent(externalAsset.symbol) + '&interval=' + encodeURIComponent(interval));
+          const payload = await response.json();
+          if (!response.ok) throw new Error(payload.error || 'Fonte multimercado indisponível.');
+          rows = payload.values;
+        } else {
+          const response = await marketFetch('/klines?symbol=' + selectedSymbol + '&interval=' + interval + '&limit=120');
+          if (!response.ok) throw new Error('Falha HTTP ' + response.status);
+          rows = await response.json();
+        }
         if (!active) return;
         const parsed = parseCandles(rows);
         setCandles(parsed);
@@ -372,12 +383,12 @@ export default function App() {
         setConnection('error');
         setFeedError(error.message || 'Não foi possível obter os dados públicos.');
       } finally {
-        if (active) timer = setTimeout(loadHistory, 5000);
+        if (active) timer = setTimeout(loadHistory, externalAsset ? 60000 : 5000);
       }
     }
     loadHistory();
     return () => { active = false; clearTimeout(timer); };
-  }, [selectedSymbol, interval]);
+  }, [selectedSymbol, interval, externalAsset]);
 
   const pnl = trades.reduce((sum, trade) => sum + trade.pnl, 0);
   const wins = trades.filter(trade => trade.pnl > 0).length;
@@ -474,9 +485,10 @@ export default function App() {
 
       <section className="panel chartPanel">
         <div className="panelHead">
-          <div><small className="eyebrow">COTAÇÃO PÚBLICA · OKX</small><h2>{selectedSymbol} <span className="muted">{currentPrice == null ? '· carregando' : '· $' + money(currentPrice)}</span></h2></div>
+          <div><small className="eyebrow">{externalAsset ? 'FONTE EXTERNA · TWELVE DATA' : 'COTAÇÃO PÚBLICA · OKX'}</small><h2>{externalAsset ? externalAsset.name : selectedSymbol} <span className="muted">{currentPrice == null ? '· carregando' : '· ' + money(currentPrice)}</span></h2></div>
           <div className="marketSelectors">
-            <select aria-label="Moeda do gráfico" value={asset} onChange={event => setAsset(event.target.value)}>
+            <select aria-label="Moeda do gráfico" value={externalAsset ? externalAsset.symbol : asset} onChange={event => { setExternalAsset(null); setAsset(event.target.value); }}>
+              {externalAsset && <option value={externalAsset.symbol}>{externalAsset.name} · externo</option>}
               {(universe.length ? universe : [{baseAsset:'BTC'},{baseAsset:'ETH'},{baseAsset:'LTC'}]).map(item => <option key={item.baseAsset} value={item.baseAsset}>{item.baseAsset}</option>)}
             </select>
             <select aria-label="Período" value={interval} onChange={event => setInterval(event.target.value)}>{INTERVALS.map(value => <option key={value} value={value}>{value}</option>)}</select>
@@ -490,8 +502,10 @@ export default function App() {
           </AreaChart></ResponsiveContainer> : <div className="chartLoading"><RefreshCw size={18}/> Buscando candles públicos...</div>}
         </div>
         {feedError && <p className="feedError"><AlertTriangle size={14}/>{feedError}</p>}
-        <p className="disclaimer">Dados públicos da OKX Spot. A cotação pode divergir da Hezilex. Este gráfico não é uma integração com a plataforma de operações.</p>
+        <p className="disclaimer">{externalAsset ? 'Dados externos da Twelve Data. A cotação pode divergir da Hezilex, inclusive em ativos OTC. Não é uma integração com a plataforma de operações.' : 'Dados públicos da OKX Spot. A cotação pode divergir da Hezilex. Este gráfico não é uma integração com a plataforma de operações.'}</p>
       </section>
+
+      <AssetsCatalog onSelect={item => { setExternalAsset(item); setInterval('1m'); document.querySelector('.chartPanel')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }} />
 
       <section className="panel scanner">
         <div className="panelHead"><div><small className="eyebrow">RADAR DE MERCADO</small><h2><Radar size={17} /> Scanner automático de moedas</h2></div><span className="pill">{universe.length ? universe.length + ' PARES' : 'INICIANDO'}</span></div>
@@ -509,7 +523,7 @@ export default function App() {
         </div>
         <div className="scanList">
           {visibleResults.length === 0 ? <p className="empty">Aguardando a primeira varredura. O STARK percorre os pares em lotes para respeitar os limites públicos da OKX.</p> :
-            visibleResults.map(item => <button className="scanRow" key={item.symbol} onClick={() => setAsset(item.baseAsset)}>
+            visibleResults.map(item => <button className="scanRow" key={item.symbol} onClick={() => { setExternalAsset(null); setAsset(item.baseAsset); }}>
               <span className="coinName"><b>{item.baseAsset}</b><small>{item.symbol}</small></span>
               <span className="coinPrice">{item.lastPrice ? '$' + money(item.lastPrice) : '—'}<small>{item.changePct >= 0 ? '+' : ''}{Number(item.changePct || 0).toFixed(2)}% 24h</small></span>
               <span className={'scanSignal ' + (item.analysis.direction === 'up' ? 'green' : item.analysis.direction === 'down' ? 'red' : '')}>{item.error ? 'ERRO DE DADOS' : (item.analysis.signal || 'AGUARDAR')}<small>{item.error ? item.error.slice(0, 48) : (item.analysis.score || 0) + '% critérios · ' + (perCoinStats[item.symbol]?.done || 0) + ' testes' + ((perCoinStats[item.symbol]?.done || 0) ? ' · ' + Math.round(perCoinStats[item.symbol].wins / perCoinStats[item.symbol].done * 100) + '% acerto' : ' · sem histórico')}</small></span>
