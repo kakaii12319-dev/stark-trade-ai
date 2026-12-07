@@ -10,7 +10,7 @@ import {
 
 const WS = '';
 async function marketFetch(path) {
-  const response = await fetch('/api/binance' + path, { cache: 'no-store' });
+  const response = await fetch('/api/market' + path, { cache: 'no-store' });
   if (!response.ok) {
     let detail = 'HTTP ' + response.status;
     try { const body = await response.json(); detail = body.detail || body.error || detail; } catch {}
@@ -198,7 +198,7 @@ export default function App() {
           marketFetch('/exchangeInfo'),
           marketFetch('/ticker/24hr')
         ]);
-        if (!exchangeResponse.ok || !tickerResponse.ok) throw new Error('A Binance não respondeu à lista de mercados.');
+        if (!exchangeResponse.ok || !tickerResponse.ok) throw new Error('A OKX não respondeu à lista de mercados.');
         const exchangeData = await exchangeResponse.json();
         const tickerData = await tickerResponse.json();
         const tickers = new Map(tickerData.map(t => [t.symbol, t]));
@@ -371,7 +371,7 @@ export default function App() {
       </header>
 
       <section className="hero">
-        <div><p className="eyebrow">INTELIGÊNCIA DE MERCADO</p><h1>Todas as moedas.<br /><em>Uma central.</em></h1><p className="sub">Varredura automática dos pares Spot USDT disponíveis na Binance.</p></div>
+        <div><p className="eyebrow">INTELIGÊNCIA DE MERCADO</p><h1>Todas as moedas.<br /><em>Uma central.</em></h1><p className="sub">Varredura automática dos pares Spot USDT disponíveis na OKX.</p></div>
         <div className="heroIcon"><BrainCircuit size={48} /><small>STARK AI</small></div>
       </section>
 
@@ -384,7 +384,7 @@ export default function App() {
 
       <section className="panel chartPanel">
         <div className="panelHead">
-          <div><small className="eyebrow">COTAÇÃO PÚBLICA · BINANCE</small><h2>{selectedSymbol} <span className="muted">{currentPrice == null ? '· carregando' : '· $' + money(currentPrice)}</span></h2></div>
+          <div><small className="eyebrow">COTAÇÃO PÚBLICA · OKX</small><h2>{selectedSymbol} <span className="muted">{currentPrice == null ? '· carregando' : '· $' + money(currentPrice)}</span></h2></div>
           <div className="marketSelectors">
             <select aria-label="Moeda do gráfico" value={asset} onChange={event => setAsset(event.target.value)}>
               {(universe.length ? universe : [{baseAsset:'BTC'},{baseAsset:'ETH'},{baseAsset:'LTC'}]).map(item => <option key={item.baseAsset} value={item.baseAsset}>{item.baseAsset}</option>)}
@@ -400,7 +400,7 @@ export default function App() {
           </AreaChart></ResponsiveContainer> : <div className="chartLoading"><RefreshCw size={18}/> Buscando candles públicos...</div>}
         </div>
         {feedError && <p className="feedError"><AlertTriangle size={14}/>{feedError}</p>}
-        <p className="disclaimer">Dados públicos da Binance Spot. A cotação pode divergir da Hezilex. Este gráfico não é uma integração com a plataforma de operações.</p>
+        <p className="disclaimer">Dados públicos da OKX Spot. A cotação pode divergir da Hezilex. Este gráfico não é uma integração com a plataforma de operações.</p>
       </section>
 
       <section className="panel scanner">
@@ -418,7 +418,7 @@ export default function App() {
           </div>
         </div>
         <div className="scanList">
-          {visibleResults.length === 0 ? <p className="empty">Aguardando a primeira varredura. O STARK percorre os pares em lotes para respeitar os limites públicos da Binance.</p> :
+          {visibleResults.length === 0 ? <p className="empty">Aguardando a primeira varredura. O STARK percorre os pares em lotes para respeitar os limites públicos da OKX.</p> :
             visibleResults.map(item => <button className="scanRow" key={item.symbol} onClick={() => setAsset(item.baseAsset)}>
               <span className="coinName"><b>{item.baseAsset}</b><small>{item.symbol}</small></span>
               <span className="coinPrice">{item.lastPrice ? '$' + money(item.lastPrice) : '—'}<small>{item.changePct >= 0 ? '+' : ''}{Number(item.changePct || 0).toFixed(2)}% 24h</small></span>
