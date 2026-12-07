@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import PaperTrading from './PaperTrading.jsx';
 import {
   AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid
 } from 'recharts';
@@ -551,6 +552,8 @@ export default function App() {
         <button className="clear historyClear" onClick={() => { if (window.confirm('Apagar todo o histórico local de sinais?')) setSignalHistory([]); }}>Apagar histórico</button>
         <p className="methodNote">A janela exibida é o próximo limite de 5 minutos após a detecção, nunca um horário passado. 'Aguardar confirmação' não é ordem de entrada: o scanner precisa revalidar os critérios com dados atualizados. ACERTO/ERRO no histórico é apenas um teste direcional do candle seguinte; não comprova entrada executável, não reproduz payout, spread, atraso ou regras da Hezilex e não representa resultado financeiro real. Os alertas ficam bloqueados para cada moeda até ela acumular pelo menos {MIN_TESTS_FOR_ALERT} sinais avaliados (acertos ou erros). A taxa por moeda é histórica e não prevê o próximo resultado.</p>
       </section>
+
+      <PaperTrading scanResults={scanResults} />
 
       <section className="panel controls">
         <div className="panelHead"><div><small className="eyebrow">GESTÃO DE RISCO</small><h2>Simulador de operações</h2></div><span className="pill">SEM DINHEIRO REAL</span></div>
