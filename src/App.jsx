@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import PaperTrading from './PaperTrading.jsx';
+import AssetsCatalog from './AssetsCatalog.jsx';
 import {
   AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid
 } from 'recharts';
@@ -492,6 +493,8 @@ export default function App() {
         {feedError && <p className="feedError"><AlertTriangle size={14}/>{feedError}</p>}
         <p className="disclaimer">Dados públicos da OKX Spot. A cotação pode divergir da Hezilex. Este gráfico não é uma integração com a plataforma de operações.</p>
       </section>
+
+      <AssetsCatalog />
 
       <section className="panel scanner">
         <div className="panelHead"><div><small className="eyebrow">RADAR DE MERCADO</small><h2><Radar size={17} /> Scanner automático de moedas</h2></div><span className="pill">{universe.length ? universe.length + ' PARES' : 'INICIANDO'}</span></div>
