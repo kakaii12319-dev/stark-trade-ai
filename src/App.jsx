@@ -8,8 +8,20 @@ import {
   CandlestickChart, Search, Radar, ChevronRight
 } from 'lucide-react';
 
-const API = 'https://data-api.binance.vision/api/v3';
+const API_HOSTS = ['https://data-api.binance.vision/api/v3', 'https://api.binance.com/api/v3', 'https://api1.binance.com/api/v3'];
 const WS = 'wss://data-stream.binance.vision/ws/';
+
+async function marketFetch(path) {
+  let lastError;
+  for (const host of API_HOSTS) {
+    try {
+      const response = await fetch(host + path, { cache: 'no-store' });
+      if (!response.ok) throw new Error(host + ' respondeu HTTP ' + response.status);
+      return response;
+    } catch (error) { lastError = error; }
+  }
+  throw new Error('Fontes públicas indisponíveis: ' + (lastError?.message || 'falha de rede'));
+}
 const INTERVALS = ['1m', '5m', '15m'];
 const STABLE_BASES = new Set(['USDT','USDC','BUSD','TUSD','FDUSD','DAI','USDP','USDE','UST','EUR','TRY','BRL','GBP','AUD','BIDR','IDRT','NGN','RUB','UAH','ZAR']);
 const LEVERAGED_SUFFIXES = ['UP','DOWN','BULL','BEAR','2L','2S','3L','3S'];
@@ -187,8 +199,8 @@ export default function App() {
       try {
         setScanStatus('Descobrindo todos os pares Spot em USDT...');
         const [exchangeResponse, tickerResponse] = await Promise.all([
-          fetch(API + '/exchangeInfo'),
-          fetch(API + '/ticker/24hr')
+          marketFetch('/exchangeInfo'),
+          marketFetch('/ticker/24hr')
         ]);
         if (!exchangeResponse.ok || !tickerResponse.ok) throw new Error('A Binance não respondeu à lista de mercados.');
         const exchangeData = await exchangeResponse.json();
@@ -225,7 +237,7 @@ export default function App() {
       const batch = symbols.slice(cursor, cursor + BATCH_SIZE);
       const results = await Promise.all(batch.map(async symbol => {
         try {
-          const response = await fetch(API + '/klines?symbol=' + symbol + '&interval=' + interval + '&limit=80');
+          const response = await marketFetch('/klines?symbol=' + symbol + '&interval=' + interval + '&limit=80');
           if (!response.ok) throw new Error('HTTP ' + response.status);
           const rows = await response.json();
           const parsed = parseCandles(rows);
@@ -285,7 +297,7 @@ export default function App() {
       try {
         setConnection('connecting');
         setFeedError('');
-        const response = await fetch(API + '/klines?symbol=' + selectedSymbol + '&interval=' + interval + '&limit=120');
+        const response = await marketFetch('/klines?symbol=' + selectedSymbol + '&interval=' + interval + '&limit=120');
         if (!response.ok) throw new Error('Fonte respondeu HTTP ' + response.status);
         const rows = await response.json();
         if (!active) return;
@@ -481,7 +493,7 @@ export default function App() {
         <div className="panelHead"><div><small className="eyebrow">TESTE HISTÓRICO</small><h2>Resultados dos sinais · 1 candle</h2></div><span className="pill">{historyDone} avaliados</span></div>
         <div className="historyStats"><div><small>ACERTOS</small><b className="green">{historyWins}</b></div><div><small>ERROS</small><b className="red">{historyLosses}</b></div><div><small>PENDENTES</small><b>{signalHistory.filter(x => x.status === 'PENDENTE').length}</b></div><div><small>TAXA</small><b>{historyDone ? Math.round(historyWins / historyDone * 100) : 0}%</b></div></div>
         {signalHistory.length === 0 ? <p className="empty">Nenhum sinal confirmado ainda. O histórico será preenchido automaticamente quando os critérios forem atendidos.</p> :
-          signalHistory.slice(0, 30).map(item => <div className="trade signalTrade" key={item.id}><span><b>{item.symbol}</b><small>{item.signal} · {shortTime(item.candleTime)}</small></span><span className={item.status === 'ACERTO' ? 'green' : item.status === 'ERRO' || item.status === 'CANCELADA' ? 'red' : 'green'}>{item.status === 'PENDENTE' ? 'ENTRADA CONFIRMADA' : item.status === 'CANCELADA' ? 'ENTRADA CANCELADA' : item.status}</span></div>)}
+          signalHistory.slice(0, 30).map(item => <div className="trade signalTrade" key={item.id}><span><b>{item.symbol}</b><small>{item.signal} · {shortTime(item.candleTime)}</small></span><span className={item.status === 'ACERTO' ? 'green' : item.status === 'ERRO' || item.status === 'CANCELADA' ? 'red' : 'green'}>{item.status === 'PENDENTE' ? 'SINAL DETECTADO · AGUARDAR' : item.status === 'CANCELADA' ? 'ENTRADA CANCELADA' : item.status}</span></div>)}
         <button className="clear historyClear" onClick={() => { if (window.confirm('Apagar todo o histórico local de sinais?')) setSignalHistory([]); }}>Apagar histórico</button>
         <p className="methodNote">A avaliação compara o fechamento do candle seguinte com o preço do sinal. É apenas um teste direcional de 1 candle; não reproduz payout, spread, atraso, regras ou execução da Hezilex e não representa resultado financeiro real.</p>
       </section>
