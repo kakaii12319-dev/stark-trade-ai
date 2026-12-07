@@ -138,6 +138,22 @@ export default function PaperTrading({ scanResults }) {
   const equity = START_CAPITAL + realized + floating;
   const wins = history.filter(trade => Number(trade.pnl || 0) > 0).length;
   const riskBlocked = enabled && dailyLimitReached;
+  const losses = history.filter(trade => Number(trade.pnl || 0) < 0).length;
+  const winRate = history.length ? (wins / history.length) * 100 : 0;
+  const grossProfit = history.reduce((sum, trade) => sum + Math.max(0, Number(trade.pnl || 0)), 0);
+  const grossLoss = history.reduce((sum, trade) => sum + Math.min(0, Number(trade.pnl || 0)), 0);
+  const dailyLossUsed = Math.min(100, Math.max(0, (-dailyRealized / MAX_DAILY_LOSS) * 100));
+  const coinRanking = useMemo(() => {
+    const totals = new Map();
+    for (const trade of history) {
+      const current = totals.get(trade.symbol) || { symbol: trade.symbol, pnl: 0, trades: 0, wins: 0 };
+      current.pnl += Number(trade.pnl || 0);
+      current.trades += 1;
+      if (Number(trade.pnl || 0) > 0) current.wins += 1;
+      totals.set(trade.symbol, current);
+    }
+    return [...totals.values()].sort((a, b) => b.pnl - a.pnl).slice(0, 5);
+  }, [history]);
 
   const closeTradeManually = (trade) => {
     const exitPrice = Number(trade.lastPrice || trade.entryPrice);
@@ -167,6 +183,18 @@ export default function PaperTrading({ scanResults }) {
       <div><small>RESULTADO REALIZADO</small><b className={realized >= 0 ? 'green' : 'red'}>{realized >= 0 ? '+' : ''}R$ {money(realized)}</b></div>
       <div><small>OPERAÇÕES ENCERRADAS</small><b>{history.length} · {wins} ganhos</b></div>
     </div>
+    <div className="paperPerformance">
+      <div><small>TAXA DE ACERTO</small><b>{winRate.toFixed(0)}%</b></div>
+      <div><small>GANHOS BRUTOS</small><b className="green">R$ {money(grossProfit)}</b></div>
+      <div><small>PERDAS BRUTAS</small><b className="red">R$ {money(Math.abs(grossLoss))}</b></div>
+      <div><small>RESULTADO FLUTUANTE</small><b className={floating >= 0 ? 'green' : 'red'}>{floating >= 0 ? '+' : ''}R$ {money(floating)}</b></div>
+    </div>
+    <div className="paperRisk">
+      <div><b>CONTROLE DE RISCO DIÁRIO</b><span>R$ {money(Math.max(0, -dailyRealized))} / R$ {money(MAX_DAILY_LOSS)}</span></div>
+      <div className="paperRiskTrack"><i style={{ width: dailyLossUsed + '%' }}/></div>
+      <small>{dailyLimitReached ? 'Limite diário atingido · novas entradas bloqueadas' : 'Perda realizada hoje · posições continuam sendo monitoradas'}</small>
+      <div className="paperRiskMeta"><span>Exposição atual: R$ {money(exposure)}</span><span>Disponível: R$ {money(Math.max(0, START_CAPITAL - exposure))}</span></div>
+    </div>
     <div className="paperRules">
       <span>Posição: R$ {money(POSITION_SIZE)}</span>
       <span>Stop: {STOP_PCT}%</span>
@@ -195,7 +223,12 @@ export default function PaperTrading({ scanResults }) {
         <button className="paperClose" onClick={() => closeTradeManually(trade)}>Encerrar</button>
       </div>
     </div>)}
-    <div className="paperSubhead"><b><Clock3 size={15}/> HISTÓRICO AUTOMÁTICO</b><span>{history.length} registros</span></div>
+    <div className="paperSubhead"><b>DESEMPENHO POR MOEDA</b><span>{coinRanking.length} moedas</span></div>
+    {coinRanking.length === 0 ? <p className="empty">O ranking aparecerá após os primeiros encerramentos.</p> : coinRanking.map(item => <div className="paperRank" key={item.symbol}>
+      <b>{item.symbol}</b><span>{item.trades} ops · {item.wins} ganhos</span>
+      <strong className={item.pnl >= 0 ? 'green' : 'red'}>{item.pnl >= 0 ? '+' : ''}R$ {money(item.pnl)}</strong>
+    </div>)}
+    <div className="paperSubhead"><b><Clock3 size={15}/> HISTÓRICO AUTOMÁTICO</b><span>{history.length} registros · {losses} perdas</span></div>
     {history.length === 0 ? <p className="empty">As operações encerradas por stop ou alvo aparecerão aqui.</p> : history.slice(0, 12).map(trade => <div className="paperTrade" key={trade.id}>
       <div><b>{trade.symbol}</b><small>{trade.direction === 'up' ? 'LONG' : 'SHORT'} · {trade.result} · Saída {money(trade.exitPrice || trade.lastPrice || trade.entryPrice)} · {new Date(trade.closedAt).toLocaleString('pt-BR')}</small></div>
       <b className={trade.pnl >= 0 ? 'green' : 'red'}>{trade.pnl >= 0 ? '+' : ''}R$ {money(trade.pnl)}</b>
