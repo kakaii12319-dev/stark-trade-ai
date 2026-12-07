@@ -139,6 +139,20 @@ export default function PaperTrading({ scanResults }) {
   const wins = history.filter(trade => Number(trade.pnl || 0) > 0).length;
   const riskBlocked = enabled && dailyLimitReached;
 
+  const closeTradeManually = (trade) => {
+    const exitPrice = Number(trade.lastPrice || trade.entryPrice);
+    const move = trade.direction === 'up'
+      ? (exitPrice - Number(trade.entryPrice)) / Number(trade.entryPrice)
+      : (Number(trade.entryPrice) - exitPrice) / Number(trade.entryPrice);
+    const pnl = Number(trade.notional || 0) * move;
+    const closedAt = Date.now();
+    setOpenTrades(current => current.filter(item => item.id !== trade.id));
+    setHistory(current => [{
+      ...trade, exitPrice, pnl, result: 'ENCERRAMENTO MANUAL', closedAt
+    }, ...current].slice(0, 200));
+    setUpdatedAt(closedAt);
+  };
+
   return <section className="panel paperPanel">
     <div className="panelHead">
       <div><small className="eyebrow">EXECUÇÃO VIRTUAL · DADOS OKX</small><h2><Bot size={18}/> STARK PAPER TRADING</h2></div>
@@ -162,17 +176,28 @@ export default function PaperTrading({ scanResults }) {
     </div>
     {overPositionLimit && <p className="riskWarning">Limite de posições excedido por operações antigas salvas neste navegador. O automático foi pausado para impedir novas entradas. Revise e encerre manualmente as posições excedentes antes de reiniciar.</p>}
     {riskBlocked && <p className="riskWarning">Limite de perda diária atingido. Novas entradas estão bloqueadas até o próximo dia; posições abertas continuam sendo monitoradas.</p>}
-    <button className={enabled ? 'paperPause' : 'paperStart'} onClick={() => setEnabled(value => !value)}>
+    <button
+      className={enabled ? 'paperPause' : 'paperStart'}
+      disabled={!enabled && (overPositionLimit || dailyLimitReached)}
+      onClick={() => {
+        if (!enabled && (overPositionLimit || dailyLimitReached)) return;
+        setEnabled(value => !value);
+      }}
+    >
       {enabled ? <><Pause size={15}/> Pausar operações automáticas</> : <><Play size={15}/> Iniciar operações automáticas</>}
     </button>
     <div className="paperSubhead"><b><ShieldCheck size={15}/> POSIÇÕES ABERTAS ({openTrades.length}/{MAX_OPEN_TRADES})</b><span>{updatedAt ? 'Atualizado ' + new Date(updatedAt).toLocaleTimeString('pt-BR', {hour:'2-digit',minute:'2-digit',second:'2-digit'}) : 'Aguardando scanner'}</span></div>
     {openTrades.length === 0 ? <p className="empty">Nenhuma posição aberta. O STARK aguardará sinal completo, dados recentes e espaço nos limites de risco.</p> : openTrades.map(trade => <div className="paperTrade" key={trade.id}>
       <div><b>{trade.symbol}</b><small>{trade.direction === 'up' ? 'LONG · COMPRA' : 'SHORT · VENDA'} · R$ {money(trade.notional)}</small></div>
-      <div><b className={(trade.unrealized || 0) >= 0 ? 'green' : 'red'}>{(trade.unrealized || 0) >= 0 ? '+' : ''}R$ {money(trade.unrealized)}</b><small>Entrada {money(trade.entryPrice)}</small></div>
+      <div>
+        <b className={(trade.unrealized || 0) >= 0 ? 'green' : 'red'}>{(trade.unrealized || 0) >= 0 ? '+' : ''}R$ {money(trade.unrealized)}</b>
+        <small>Entrada {money(trade.entryPrice)}</small>
+        <button className="paperClose" onClick={() => closeTradeManually(trade)}>Encerrar</button>
+      </div>
     </div>)}
     <div className="paperSubhead"><b><Clock3 size={15}/> HISTÓRICO AUTOMÁTICO</b><span>{history.length} registros</span></div>
     {history.length === 0 ? <p className="empty">As operações encerradas por stop ou alvo aparecerão aqui.</p> : history.slice(0, 12).map(trade => <div className="paperTrade" key={trade.id}>
-      <div><b>{trade.symbol}</b><small>{trade.direction === 'up' ? 'LONG' : 'SHORT'} · {trade.result} · {new Date(trade.closedAt).toLocaleString('pt-BR')}</small></div>
+      <div><b>{trade.symbol}</b><small>{trade.direction === 'up' ? 'LONG' : 'SHORT'} · {trade.result} · Saída {money(trade.exitPrice || trade.lastPrice || trade.entryPrice){'}'} · {new Date(trade.closedAt).toLocaleString('pt-BR')}</small></div>
       <b className={trade.pnl >= 0 ? 'green' : 'red'}>{trade.pnl >= 0 ? '+' : ''}R$ {money(trade.pnl)}</b>
     </div>)}
     <p className="methodNote">Filtros de entrada: 100% dos critérios técnicos, sinal recente, no máximo 2 posições e cooldown de 15 minutos por moeda após fechamento. Limite de perda realizado por dia: R$ 1,00. Stop de 1,2% e alvo de 2%. O preço é observado em lotes, então o fechamento é aproximado e não inclui taxas, spread ou slippage. Simulação educativa, sem garantia de resultado.</p>
