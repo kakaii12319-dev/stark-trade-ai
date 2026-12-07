@@ -93,7 +93,7 @@ export default function AssetsCatalog({ onSelect }) {
       <div><small className="eyebrow">UNIVERSO HEZILEX · IMPORTADO DOS PRINTS</small><h2><Layers3 size={17}/> Catálogo multimercado</h2></div>
       <span className="pill wait">{ASSETS.length} ATIVOS</span>
     </div>
-    <p className="catalogNote">Lista inicial dos ativos que apareceram nas imagens enviadas. Ela ainda não é uma leitura ao vivo da Hezilex nem garante que todos continuem disponíveis.</p>
+    <p className="catalogNote">Lista inicial dos ativos visíveis nas imagens. Toque em ANALISAR para consultar candles externos de Forex, cripto ou ações dos EUA (requer fonte configurada no servidor). Isso não é preço da Hezilex; commodities seguem sem fonte integrada.</p>
     <div className="catalogCounts">
       {counts.map(item => <div key={item.name}><b>{item.count}</b><small>{item.name}</small></div>)}
     </div>
