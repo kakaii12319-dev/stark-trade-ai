@@ -382,6 +382,12 @@ export default function App() {
     });
     return stats;
   }, [signalHistory]);
+  const rankedCoins = useMemo(() => Object.entries(perCoinStats)
+    .filter(([, stats]) => stats.done >= MIN_TESTS_FOR_ALERT)
+    .map(([symbol, stats]) => ({ symbol, ...stats, rate: stats.done ? stats.wins / stats.done * 100 : 0 }))
+    .sort((a, b) => b.rate - a.rate || b.done - a.done)
+    .slice(0, 10), [perCoinStats]);
+
   const filteredResults = useMemo(() => Object.values(scanResults)
     .filter(item => !search || item.symbol.toLowerCase().includes(search.toLowerCase()))
     .filter(item => scannerFilter === 'ALL' || (scannerFilter === 'UP' && item.analysis.direction === 'up') || (scannerFilter === 'DOWN' && item.analysis.direction === 'down') || (scannerFilter === 'WAIT' && item.analysis.direction === 'wait'))
@@ -503,6 +509,24 @@ export default function App() {
         <div className="confirmationList"><b>CONFIRMAÇÕES</b>{analysis.checks.map(item => <div key={item.label}><span>{item.label}</span><strong className={item.up ? 'green' : item.down ? 'red' : ''}>{item.up ? 'ALTA' : item.down ? 'BAIXA' : 'PENDENTE'}</strong></div>)}</div>
         <div className="alertControls"><div><Bell size={18}/><span><b>Alertas de sinal do scanner</b><small>{alertMessage}</small></span></div><button className={alertsEnabled ? 'alertOn' : 'alertOff'} onClick={toggleAlerts}>{alertsEnabled ? <Bell size={15}/> : <BellOff size={15}/>} {alertsEnabled ? 'Desativar' : 'Ativar alertas'}</button></div>
         <p className="methodNote">Os sinais usam candles encerrados e exigem confirmação conjunta de tendência, MACD, RSI, candle e filtro lateral. São regras experimentais, não validadas como estratégia lucrativa. Alertas não executam operações.</p>
+      </section>
+
+      <section className="panel">
+        <div className="panelHead"><div><small className="eyebrow">DESEMPENHO POR MOEDA</small><h2>Ranking de consistência</h2></div><span className="pill">MÍN. {MIN_TESTS_FOR_ALERT} TESTES</span></div>
+        <p className="historyCaption">Ordenado pela taxa histórica de acerto em sinais avaliados. Empates não entram no cálculo. O ranking só inclui moedas com pelo menos {MIN_TESTS_FOR_ALERT} avaliações.</p>
+        <div className="historyStats">
+          <div><small>SINAIS AVALIADOS</small><b>{historyDone}</b></div>
+          <div><small>ACERTOS</small><b className="green">{historyWins}</b></div>
+          <div><small>ERROS</small><b className="red">{historyLosses}</b></div>
+          <div><small>TAXA GERAL</small><b>{historyDone ? Math.round(historyWins / historyDone * 100) : 0}%</b></div>
+        </div>
+        {rankedCoins.length === 0 ? <p className="empty">Ainda não há moedas com {MIN_TESTS_FOR_ALERT} sinais avaliados. O ranking aparecerá automaticamente quando houver amostra suficiente.</p> :
+          rankedCoins.map((item, index) => <div className="opportunityRow" key={item.symbol}>
+            <span className="opportunityRank">{index + 1}</span>
+            <span><strong>{item.symbol}</strong><small>{item.wins} acertos · {item.losses} erros · {item.done} avaliados</small></span>
+            <span className={item.rate >= 50 ? 'green' : 'red'}>{Math.round(item.rate)}%<small>histórico</small></span>
+          </div>)}
+        <p className="methodNote">Resultados calculados no próprio dispositivo a partir do histórico salvo neste navegador. Não são resultados auditados, não incluem custos de execução e não garantem desempenho futuro. Limpar os dados do navegador pode apagar o histórico.</p>
       </section>
 
       <section className="panel">
