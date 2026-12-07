@@ -315,10 +315,14 @@ export default function App() {
           if (a.direction === 'wait' || !a.candleTime) return;
           const id = item.symbol + '-' + SCANNER_INTERVAL + '-' + a.candleTime + '-' + a.direction;
           if (next.some(entry => entry.id === id)) return;
+          const createdAt = Date.now();
+          // Never schedule an entry window in the past: use the next Brazil-market 5m boundary.
+          const scheduledFor = (Math.floor(createdAt / SCANNER_INTERVAL_MS) + 1) * SCANNER_INTERVAL_MS;
           next = [{
             id, symbol: item.symbol, interval: SCANNER_INTERVAL, direction: a.direction,
             signal: a.signal, score: a.score, candleTime: a.candleTime,
-            entryPrice: a.entryPrice, createdAt: Date.now(), scheduledFor: a.candleTime + SCANNER_INTERVAL_MS, validUntil: a.candleTime + (2 * SCANNER_INTERVAL_MS), status: 'PENDENTE'
+            entryPrice: a.entryPrice, createdAt, scheduledFor,
+            validUntil: scheduledFor + SCANNER_INTERVAL_MS + 60000, status: 'PENDENTE'
           }, ...next].slice(0, 500);
         });
         return next;
@@ -545,7 +549,7 @@ export default function App() {
         {signalHistory.length === 0 ? <p className="empty">Nenhum sinal confirmado ainda. O histórico será preenchido automaticamente quando os critérios forem atendidos.</p> :
           signalHistory.slice(0, 30).map(item => { const secondsLeft = item.status === 'PENDENTE' && item.validUntil ? Math.max(0, Math.ceil((item.validUntil - clockNow) / 1000)) : 0; return <div className="trade signalTrade" key={item.id}><span><b>{item.symbol}</b><small>CANDLE {shortTime(item.candleTime)} · DETECTADO {shortTime(item.createdAt)}</small></span><span className={item.status === 'ACERTO' ? 'green' : item.status === 'ERRO' || item.status === 'CANCELADA' ? 'red' : 'green'}>{item.status === 'PENDENTE' ? <>{'AGUARDAR CONFIRMAÇÃO'}<small>{item.scheduledFor ? 'JANELA ' + shortTime(item.scheduledFor) + '–' + shortTime(item.validUntil) : 'AGUARDANDO NOVO CICLO'} · {secondsLeft > 0 ? 'EXPIRA EM ' + Math.floor(secondsLeft / 60) + ':' + String(secondsLeft % 60).padStart(2, '0') : 'EXPIRANDO…'}</small></> : item.status === 'CANCELADA' ? 'ENTRADA CANCELADA' : item.status}</span></div>; })}
         <button className="clear historyClear" onClick={() => { if (window.confirm('Apagar todo o histórico local de sinais?')) setSignalHistory([]); }}>Apagar histórico</button>
-        <p className="methodNote">A avaliação compara o fechamento do candle seguinte com o preço do sinal. É apenas um teste direcional de 1 candle; não reproduz payout, spread, atraso, regras ou execução da Hezilex e não representa resultado financeiro real. Os alertas ficam bloqueados para cada moeda até ela acumular pelo menos {MIN_TESTS_FOR_ALERT} sinais avaliados (acertos ou erros). A taxa por moeda é histórica e não prevê o próximo resultado.</p>
+        <p className="methodNote">A janela exibida é o próximo limite de 5 minutos após a detecção, nunca um horário passado. 'Aguardar confirmação' não é ordem de entrada: o scanner precisa revalidar os critérios com dados atualizados. ACERTO/ERRO no histórico é apenas um teste direcional do candle seguinte; não comprova entrada executável, não reproduz payout, spread, atraso ou regras da Hezilex e não representa resultado financeiro real. Os alertas ficam bloqueados para cada moeda até ela acumular pelo menos {MIN_TESTS_FOR_ALERT} sinais avaliados (acertos ou erros). A taxa por moeda é histórica e não prevê o próximo resultado.</p>
       </section>
 
       <section className="panel controls">
