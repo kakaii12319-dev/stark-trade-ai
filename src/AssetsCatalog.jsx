@@ -77,7 +77,7 @@ const ASSETS = [
 
 const CATEGORIES = ['Todos', 'Criptomoedas', 'Forex', 'Ações', 'Commodities'];
 
-export default function AssetsCatalog() {
+export default function AssetsCatalog({ onSelect }) {
   const [category, setCategory] = useState('Todos');
   const [search, setSearch] = useState('');
   const visible = useMemo(() => ASSETS.filter(asset =>
@@ -106,7 +106,7 @@ export default function AssetsCatalog() {
     <div className="assetCatalogList">
       {visible.map(item => <div className="assetCatalogRow" key={item.category + item.symbol}>
         <span><b>{item.name}</b><small>{item.symbol} · {item.category}</small></span>
-        <span className="catalogUnavailable">FEED PENDENTE</span>
+        <button className="catalogSelect" disabled={item.category === 'Commodities'} onClick={() => onSelect?.(item)}>{item.category === 'Commodities' ? 'FONTE PENDENTE' : 'ANALISAR'}</button>
       </div>)}
       {visible.length === 0 && <p className="empty">Nenhum ativo encontrado nesse filtro.</p>}
     </div>
