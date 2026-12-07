@@ -8,15 +8,61 @@ import {
   CandlestickChart, Search, Radar, ChevronRight
 } from 'lucide-react';
 
-const WS = '';
+const OKX = 'https://www.okx.com/api/v5';
 async function marketFetch(path) {
-  const response = await fetch('/api/market' + path, { cache: 'no-store' });
-  if (!response.ok) {
-    let detail = 'HTTP ' + response.status;
-    try { const body = await response.json(); detail = body.detail || body.error || detail; } catch {}
-    throw new Error(detail);
+  let url;
+  if (path === '/exchangeInfo') {
+    url = OKX + '/public/instruments?instType=SPOT';
+  } else if (path === '/ticker/24hr') {
+    url = OKX + '/market/tickers?instType=SPOT';
+  } else if (path.startsWith('/klines?')) {
+    const params = new URLSearchParams(path.slice(path.indexOf('?') + 1));
+    const symbol = params.get('symbol') || 'BTCUSDT';
+    const instId = symbol.endsWith('USDT') ? symbol.slice(0, -4) + '-USDT' : symbol;
+    const interval = params.get('interval') || '1m';
+    const limit = params.get('limit') || '120';
+    url = OKX + '/market/candles?instId=' + encodeURIComponent(instId) + '&bar=' + encodeURIComponent(interval) + '&limit=' + encodeURIComponent(limit);
+  } else {
+    throw new Error('Consulta de mercado não reconhecida.');
   }
-  return response;
+  const response = await fetch(url, { cache: 'no-store' });
+  if (!response.ok) throw new Error('OKX HTTP ' + response.status);
+  const payload = await response.json();
+  if (payload.code !== '0') throw new Error(payload.msg || ('OKX código ' + payload.code));
+  if (path === '/exchangeInfo') {
+    const symbols = (payload.data || []).map(item => ({
+      symbol: item.instId.replace('-', ''),
+      status: item.state === 'live' ? 'TRADING' : item.state.toUpperCase(),
+      quoteAsset: item.quoteCcy,
+      baseAsset: item.baseCcy,
+      isSpotTradingAllowed: true
+    }));
+    return { ok: true, json: async () => ({ symbols }) };
+  }
+  if (path === '/ticker/24hr') {
+    const tickers = (payload.data || []).map(item => {
+      const open = Number(item.open24h || 0);
+      const last = Number(item.last || 0);
+      return {
+        symbol: item.instId.replace('-', ''),
+        quoteVolume: Number(item.volCcy24h || 0),
+        lastPrice: last,
+        priceChangePercent: open ? ((last - open) / open) * 100 : 0
+      };
+    });
+    return { ok: true, json: async () => tickers };
+  }
+  const rows = (payload.data || []).slice().reverse().map(item => {
+    const duration = intervalMilliseconds(paramsInterval(path));
+    return [Number(item[0]), item[1], item[2], item[3], item[4], item[5], Number(item[0]) + duration - 1];
+  });
+  return { ok: true, json: async () => rows };
+}
+function paramsInterval(path) {
+  return new URLSearchParams(path.slice(path.indexOf('?') + 1)).get('interval') || '1m';
+}
+function intervalMilliseconds(interval) {
+  return interval === '5m' ? 300000 : interval === '15m' ? 900000 : 60000;
 }
 const INTERVALS = ['1m', '5m', '15m'];
 const STABLE_BASES = new Set(['USDT','USDC','BUSD','TUSD','FDUSD','DAI','USDP','USDE','UST','EUR','TRY','BRL','GBP','AUD','BIDR','IDRT','NGN','RUB','UAH','ZAR']);
