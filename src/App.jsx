@@ -227,8 +227,11 @@ export default function App() {
   const [alertMessage, setAlertMessage] = useState('Alertas desativados');
   const [signalHistory, setSignalHistory] = useState(() => safeRead('stark-signal-history', []));
   const alertedSignalsRef = useRef(new Set());
+  const audioContextRef = useRef(null);
+  const [clockNow, setClockNow] = useState(Date.now());
 
   useEffect(() => { localStorage.setItem('stark-signal-history', JSON.stringify(signalHistory.slice(0, 500))); }, [signalHistory]);
+  useEffect(() => { const timer = setInterval(() => setClockNow(Date.now()), 1000); return () => clearInterval(timer); }, []);
   useEffect(() => { const timer = setInterval(() => { const now = Date.now(); setSignalHistory(previous => { let changed = false; const next = previous.map(item => { if (item.status === 'PENDENTE' && item.validUntil && now >= item.validUntil) { changed = true; return { ...item, status: 'CANCELADA', cancelledAt: now, cancelReason: 'Janela de entrada encerrada; sinal expirado.' }; } return item; }); return changed ? next : previous; }); }, 1000); return () => clearInterval(timer); }, []);
   useEffect(() => { localStorage.setItem('stark-sim-trades', JSON.stringify(trades)); }, [trades]);
 
@@ -396,6 +399,10 @@ export default function App() {
       return rank(b) - rank(a) || (b.analysis.score || 0) - (a.analysis.score || 0) || (b.quoteVolume || 0) - (a.quoteVolume || 0);
     }), [scanResults, search, scannerFilter]);
   const visibleResults = filteredResults.slice(0, 35);
+  const priorityOpportunities = useMemo(() => Object.values(scanResults)
+    .filter(item => !item.error && item.analysis && item.analysis.direction !== 'wait' && (perCoinStats[item.symbol]?.done || 0) >= MIN_TESTS_FOR_ALERT)
+    .sort((a, b) => (b.analysis.score || 0) - (a.analysis.score || 0) || (b.quoteVolume || 0) - (a.quoteVolume || 0))
+    .slice(0, 5), [scanResults, perCoinStats]);
 
   useEffect(() => {
     if (!alertsEnabled) return;
@@ -410,16 +417,16 @@ export default function App() {
       alertedSignalsRef.current.add(key);
       const message = item.symbol + ' · ' + item.analysis.signal + ' · candle fechado';
       setAlertMessage(message);
-      if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted') {
-        new Notification('STARK TRADE AI', { body: message });
-      }
+      if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted') new Notification('STARK TRADE AI', { body: message });
+      try { const audio = audioContextRef.current; if (audio && audio.state === 'running') { const oscillator = audio.createOscillator(); const gain = audio.createGain(); oscillator.type = 'sine'; oscillator.frequency.value = 880; gain.gain.setValueAtTime(0.0001, audio.currentTime); gain.gain.exponentialRampToValueAtTime(0.12, audio.currentTime + 0.03); gain.gain.exponentialRampToValueAtTime(0.0001, audio.currentTime + 0.28); oscillator.connect(gain); gain.connect(audio.destination); oscillator.start(); oscillator.stop(audio.currentTime + 0.3); } } catch {}
     });
   }, [alertsEnabled, scanResults, interval, perCoinStats]);
 
   async function toggleAlerts() {
     if (alertsEnabled) { setAlertsEnabled(false); setAlertMessage('Alertas desativados'); return; }
-    if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'default') {
-      try { await Notification.requestPermission(); } catch {}
+    if (typeof window !== 'undefined') {
+      try { const AudioCtor = window.AudioContext || window.webkitAudioContext; if (AudioCtor && !audioContextRef.current) audioContextRef.current = new AudioCtor(); if (audioContextRef.current && audioContextRef.current.state === 'suspended') await audioContextRef.current.resume(); } catch {}
+      if ('Notification' in window && Notification.permission === 'default') { try { await Notification.requestPermission(); } catch {} }
     }
     setAlertsEnabled(true);
     const permission = typeof window !== 'undefined' && 'Notification' in window ? Notification.permission : 'unsupported';
@@ -494,6 +501,7 @@ export default function App() {
               <ChevronRight size={14}/>
             </button>)}
         </div>
+        {priorityOpportunities.length > 0 && <div className="opportunityPanel"><div className="opportunityHeading"><div><small className="eyebrow">MONITORAMENTO PRIORITÁRIO</small><b>Moedas com sinal potencial</b></div><span className="pill">{priorityOpportunities.length} EM FOCO</span></div>{priorityOpportunities.map(item => <div className="opportunityRow" key={item.symbol}><span className="opportunityRank">•</span><span><strong>{item.symbol}</strong><small>{item.analysis.direction === 'up' ? 'COMPRA potencial' : 'VENDA potencial'} · {perCoinStats[item.symbol]?.done || 0} testes históricos</small></span><span className={item.analysis.direction === 'up' ? 'green' : 'red'}>{item.analysis.score}%<small>critérios</small></span></div>)}</div>}
         <p className="methodNote">O radar descobre pares Spot em USDT com negociação ativa, exclui stablecoins e tokens alavancados e percorre a lista em lotes. A atualização de cada moeda pode levar mais de um minuto conforme o tamanho da lista. Não inclui todas as moedas existentes no mundo nem pares exclusivos da Hezilex.</p>
       </section>
 
@@ -533,7 +541,7 @@ export default function App() {
         <div className="panelHead"><div><small className="eyebrow">TESTE HISTÓRICO</small><h2>Resultados dos sinais · 1 candle</h2></div><span className="pill">{historyDone} avaliados</span></div>
         <div className="historyStats"><div><small>ACERTOS</small><b className="green">{historyWins}</b></div><div><small>ERROS</small><b className="red">{historyLosses}</b></div><div><small>PENDENTES</small><b>{signalHistory.filter(x => x.status === 'PENDENTE').length}</b></div><div><small>TAXA</small><b>{historyDone ? Math.round(historyWins / historyDone * 100) : 0}%</b></div></div>
         {signalHistory.length === 0 ? <p className="empty">Nenhum sinal confirmado ainda. O histórico será preenchido automaticamente quando os critérios forem atendidos.</p> :
-          signalHistory.slice(0, 30).map(item => <div className="trade signalTrade" key={item.id}><span><b>{item.symbol}</b><small>CANDLE {shortTime(item.candleTime)} · DETECTADO {shortTime(item.createdAt)}</small></span><span className={item.status === 'ACERTO' ? 'green' : item.status === 'ERRO' || item.status === 'CANCELADA' ? 'red' : 'green'}>{item.status === 'PENDENTE' ? 'SINAL DETECTADO · AGUARDAR' : item.status === 'CANCELADA' ? 'ENTRADA CANCELADA' : item.status}</span></div>)}
+          signalHistory.slice(0, 30).map(item => { const secondsLeft = item.status === 'PENDENTE' && item.validUntil ? Math.max(0, Math.ceil((item.validUntil - clockNow) / 1000)) : 0; return <div className="trade signalTrade" key={item.id}><span><b>{item.symbol}</b><small>CANDLE {shortTime(item.candleTime)} · DETECTADO {shortTime(item.createdAt)}</small></span><span className={item.status === 'ACERTO' ? 'green' : item.status === 'ERRO' || item.status === 'CANCELADA' ? 'red' : 'green'}>{item.status === 'PENDENTE' ? <>SINAL DETECTADO · AGUARDAR<small>{secondsLeft > 0 ? 'EXPIRA EM ' + Math.floor(secondsLeft / 60) + ':' + String(secondsLeft % 60).padStart(2, '0') : 'EXPIRANDO…'}</small></> : item.status === 'CANCELADA' ? 'ENTRADA CANCELADA' : item.status}</span></div>; })}
         <button className="clear historyClear" onClick={() => { if (window.confirm('Apagar todo o histórico local de sinais?')) setSignalHistory([]); }}>Apagar histórico</button>
         <p className="methodNote">A avaliação compara o fechamento do candle seguinte com o preço do sinal. É apenas um teste direcional de 1 candle; não reproduz payout, spread, atraso, regras ou execução da Hezilex e não representa resultado financeiro real. Os alertas ficam bloqueados para cada moeda até ela acumular pelo menos {MIN_TESTS_FOR_ALERT} sinais avaliados (acertos ou erros). A taxa por moeda é histórica e não prevê o próximo resultado.</p>
       </section>
