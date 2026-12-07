@@ -362,6 +362,14 @@ export default function App() {
       return rank(b) - rank(a) || (b.analysis.score || 0) - (a.analysis.score || 0) || (b.quoteVolume || 0) - (a.quoteVolume || 0);
     }), [scanResults, search, scannerFilter]);
   const visibleResults = filteredResults.slice(0, 35);
+  const topOpportunities = Object.values(scanResults)
+    .filter(item => item.analysis && item.analysis.direction !== 'wait' && item.analysis.score >= 80)
+    .sort((x, y) => (y.analysis.score || 0) - (x.analysis.score || 0) || (y.quoteVolume || 0) - (x.quoteVolume || 0))
+    .slice(0, 10);
+  const pendingSignals = signalHistory.filter(x => x.status === 'PENDENTE').length;
+  const signalAccuracy = historyDone ? Math.round(historyWins / historyDone * 100) : 0;
+  const buyResults = Object.values(scanResults).filter(x => x.analysis && x.analysis.direction === 'up').length;
+  const sellResults = Object.values(scanResults).filter(x => x.analysis && x.analysis.direction === 'down').length;
 
   useEffect(() => {
     if (!alertsEnabled) return;
@@ -449,6 +457,72 @@ export default function App() {
             <button className={scannerFilter === 'DOWN' ? 'selected' : ''} onClick={() => setScannerFilter('DOWN')}>Venda</button>
             <button className={scannerFilter === 'WAIT' ? 'selected' : ''} onClick={() => setScannerFilter('WAIT')}>Aguardar</button>
           </div>
+        </div>
+        <div className="opportunityPanel">
+          <div className="opportunityHeading">
+            <div><small className="eyebrow">SINAIS CONFIRMADOS PELOS CRITÉRIOS</small><b>TOP 10 OPORTUNIDADES</b></div>
+            <span className="pill">{topOpportunities.length}/10</span>
+          </div>
+          <div className="opportunityCounts"><span className="green">▲ {buyResults} compras</span><span className="red">▼ {sellResults} vendas</span></div>
+          {topOpportunities.length === 0 ? <p className="empty">Nenhuma oportunidade com confirmação suficiente neste ciclo. O STARK prefere aguardar a forçar um sinal.</p> :
+            topOpportunities.map((item, index) => <button className="opportunityRow" key={item.symbol} onClick={() => setAsset(item.baseAsset)}>
+              <b className="opportunityRank">{index + 1}</b>
+              <span><strong>{item.baseAsset}</strong><small>{item.symbol} · {item.analysis.score}% critérios</small></span>
+              <span className={item.analysis.direction === 'up' ? 'green' : 'red'}>{item.analysis.direction === 'up' ? 'COMPRA' : 'VENDA'}<small>{item.lastPrice ? ' <p className="empty">Aguardando a primeira varredura. O STARK percorre os pares em lotes para respeitar os limites públicos da Binance.</p> :
+            visibleResults.map(item => <button className="scanRow" key={item.symbol} onClick={() => setAsset(item.baseAsset)}>
+              <span className="coinName"><b>{item.baseAsset}</b><small>{item.symbol}</small></span>
+              <span className="coinPrice">{item.lastPrice ? '$' + money(item.lastPrice) : '—'}<small>{item.changePct >= 0 ? '+' : ''}{Number(item.changePct || 0).toFixed(2)}% 24h</small></span>
+              <span className={'scanSignal ' + (item.analysis.direction === 'up' ? 'green' : item.analysis.direction === 'down' ? 'red' : '')}>{item.analysis.signal || 'AGUARDAR'}<small>{item.analysis.score || 0}% critérios</small></span>
+              <ChevronRight size={14}/>
+            </button>)}
+        </div>
+        <p className="methodNote">O radar descobre pares Spot em USDT com negociação ativa, exclui stablecoins e tokens alavancados e percorre a lista em lotes. A atualização de cada moeda pode levar mais de um minuto conforme o tamanho da lista. Não inclui todas as moedas existentes no mundo nem pares exclusivos da Hezilex.</p>
+      </section>
+
+      <section className="panel ai">
+        <div className="aiTitle"><BrainCircuit /><div><h2>STARK AI ANALYST</h2><small>ANÁLISE DO GRÁFICO SELECIONADO</small></div><span className={'pill ' + analysis.direction}>{analysis.direction === 'up' ? 'ALTA' : analysis.direction === 'down' ? 'BAIXA' : 'AGUARDAR'}</span></div>
+        <div className={'analysis signalBox ' + analysis.direction}><div className="signal">{analysis.signal}</div><p>{analysis.reason}</p><div className="score"><span>Critérios alinhados (não é probabilidade)</span><b>{analysis.score}%</b></div><div className="scoreBar"><i style={{width: analysis.score + '%'}} /></div></div>
+        <div className="checks">
+          <span><ScanLine /> EMA 9 / EMA 21 <b>{analysis.fast && analysis.slow ? (analysis.fast > analysis.slow ? 'ALTA' : 'BAIXA') : '—'}</b></span>
+          <span><Activity /> RSI (14) <b>{analysis.rsi == null ? '—' : analysis.rsi.toFixed(1)}</b></span>
+          <span><TrendingUp /> MACD (12, 26, 9) <b>{analysis.histogram == null ? '—' : analysis.histogram > 0 ? 'POSITIVO' : 'NEGATIVO'}</b></span>
+          <span><CandlestickChart /> Candle fechado <b>{analysis.pattern}</b></span>
+        </div>
+        <div className="confirmationList"><b>CONFIRMAÇÕES</b>{analysis.checks.map(item => <div key={item.label}><span>{item.label}</span><strong className={item.up ? 'green' : item.down ? 'red' : ''}>{item.up ? 'ALTA' : item.down ? 'BAIXA' : 'PENDENTE'}</strong></div>)}</div>
+        <div className="alertControls"><div><Bell size={18}/><span><b>Alertas de sinal do scanner</b><small>{alertMessage}</small></span></div><button className={alertsEnabled ? 'alertOn' : 'alertOff'} onClick={toggleAlerts}>{alertsEnabled ? <Bell size={15}/> : <BellOff size={15}/>} {alertsEnabled ? 'Desativar' : 'Ativar alertas'}</button></div>
+        <p className="methodNote">Os sinais usam candles encerrados e exigem confirmação conjunta de tendência, MACD, RSI, candle e filtro lateral. São regras experimentais, não validadas como estratégia lucrativa. Alertas não executam operações.</p>
+      </section>
+
+      <section className="panel">
+        <div className="panelHead"><div><small className="eyebrow">TESTE HISTÓRICO</small><h2>Resultados dos sinais · 1 candle</h2></div><span className="pill">{historyDone} avaliados</span></div>
+        <div className="historyStats"><div><small>ACERTOS</small><b className="green">{historyWins}</b></div><div><small>ERROS</small><b className="red">{historyLosses}</b></div><div><small>PENDENTES</small><b>{pendingSignals}</b></div><div><small>TAXA DIRECIONAL</small><b>{signalAccuracy}%</b></div></div>
+        <p className="historyCaption">Compras: {buyResults} · Vendas: {sellResults} · Sinais aguardando avaliação: {pendingSignals}</p>
+        {signalHistory.length === 0 ? <p className="empty">Nenhum sinal confirmado ainda. O histórico será preenchido automaticamente quando os critérios forem atendidos.</p> :
+          signalHistory.slice(0, 30).map(item => <div className="trade signalTrade" key={item.id}><span><b>{item.symbol}</b><small>{item.signal} · {shortTime(item.candleTime)}</small></span><span className={item.status === 'ACERTO' ? 'green' : item.status === 'ERRO' ? 'red' : ''}>{item.status}</span></div>)}
+        <button className="clear historyClear" onClick={() => { if (window.confirm('Apagar todo o histórico local de sinais?')) setSignalHistory([]); }}>Apagar histórico</button>
+        <p className="methodNote">A avaliação compara o fechamento do candle seguinte com o preço do sinal. É apenas um teste direcional de 1 candle; não reproduz payout, spread, atraso, regras ou execução da Hezilex e não representa resultado financeiro real.</p>
+      </section>
+
+      <section className="panel controls">
+        <div className="panelHead"><div><small className="eyebrow">GESTÃO DE RISCO</small><h2>Simulador de operações</h2></div><span className="pill">SEM DINHEIRO REAL</span></div>
+        <label>Capital inicial (R$)<input type="number" min="0" step="1" value={capital} onChange={event => setCapital(Math.max(0, Number(event.target.value)))} /></label>
+        <label>Valor por operação simulada (R$)<input type="number" min=".01" step=".5" value={stake} onChange={event => setStake(Math.max(.01, Number(event.target.value)))} /><small className="risk">R$ {money(stake)} equivale a {riskPercent.toFixed(1).replace('.', ',')}% do capital inicial.</small></label>
+        {riskPercent >= 5 && <p className="riskWarning">Atenção: esse valor representa uma parcela elevada do capital. Este painel é apenas um simulador.</p>}
+        <div className="actions"><button className="win" onClick={() => addTrade('win')}>Registrar ganho simulado</button><button className="loss" onClick={() => addTrade('loss')}>Registrar perda simulada</button></div>
+      </section>
+
+      <section className="panel">
+        <div className="panelHead"><h2>Histórico manual de simulação</h2><button className="clear" onClick={() => setTrades([])}>Limpar</button></div>
+        {trades.length === 0 ? <p className="empty">Nenhuma operação simulada registrada.</p> : trades.map(trade => <div className="trade" key={trade.id}><span className={trade.pnl > 0 ? 'green' : 'red'}>{trade.result === 'win' ? 'Ganho' : 'Perda'} · {trade.time}</span><b className={trade.pnl > 0 ? 'green' : 'red'}>{trade.pnl > 0 ? '+' : ''}R$ {money(trade.pnl)}</b></div>)}
+      </section>
+      <footer>STARK TRADE AI · SCANNER MULTIMOEDAS · SEM EXECUÇÃO DE ORDENS</footer>
+    </main>
+  );
+}
+ + money(item.lastPrice) : '—'}</small></span>
+              <ChevronRight size={14}/>
+            </button>)}
+          <p className="methodNote">Ranking técnico dos sinais encontrados na última varredura. Não é previsão, probabilidade de lucro nem recomendação de entrada.</p>
         </div>
         <div className="scanList">
           {visibleResults.length === 0 ? <p className="empty">Aguardando a primeira varredura. O STARK percorre os pares em lotes para respeitar os limites públicos da Binance.</p> :
