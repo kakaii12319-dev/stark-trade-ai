@@ -35,6 +35,7 @@ export default function PaperTrading({ scanResults }) {
       .reduce((sum, trade) => sum + Number(trade.pnl || 0), 0);
   }, [history]);
   const dailyLimitReached = dailyRealized <= -MAX_DAILY_LOSS;
+  const overPositionLimit = openTrades.length > MAX_OPEN_TRADES;
   const exposure = useMemo(() => openTrades.reduce((sum, trade) => sum + Number(trade.notional || 0), 0), [openTrades]);
 
   useEffect(() => {
@@ -42,6 +43,10 @@ export default function PaperTrading({ scanResults }) {
       enabled, openTrades, history: history.slice(0, 200), lastSignals: lastSignals.slice(-500)
     }));
   }, [enabled, openTrades, history, lastSignals]);
+
+  useEffect(() => {
+    if (enabled && overPositionLimit) setEnabled(false);
+  }, [enabled, overPositionLimit]);
 
   useEffect(() => {
     if (!enabled) return;
@@ -155,6 +160,7 @@ export default function PaperTrading({ scanResults }) {
       <span>Máx. {MAX_OPEN_TRADES} simultâneas</span>
       <span>Limite diário: -R$ {money(MAX_DAILY_LOSS)}</span>
     </div>
+    {overPositionLimit && <p className="riskWarning">Limite de posições excedido por operações antigas salvas neste navegador. O automático foi pausado para impedir novas entradas. Revise e encerre manualmente as posições excedentes antes de reiniciar.</p>}
     {riskBlocked && <p className="riskWarning">Limite de perda diária atingido. Novas entradas estão bloqueadas até o próximo dia; posições abertas continuam sendo monitoradas.</p>}
     <button className={enabled ? 'paperPause' : 'paperStart'} onClick={() => setEnabled(value => !value)}>
       {enabled ? <><Pause size={15}/> Pausar operações automáticas</> : <><Play size={15}/> Iniciar operações automáticas</>}
