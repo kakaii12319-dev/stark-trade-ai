@@ -468,7 +468,7 @@ export default function App() {
             visibleResults.map(item => <button className="scanRow" key={item.symbol} onClick={() => setAsset(item.baseAsset)}>
               <span className="coinName"><b>{item.baseAsset}</b><small>{item.symbol}</small></span>
               <span className="coinPrice">{item.lastPrice ? '$' + money(item.lastPrice) : '—'}<small>{item.changePct >= 0 ? '+' : ''}{Number(item.changePct || 0).toFixed(2)}% 24h</small></span>
-              <span className={'scanSignal ' + (item.analysis.direction === 'up' ? 'green' : item.analysis.direction === 'down' ? 'red' : '')}>{item.analysis.signal || 'AGUARDAR'}<small>{item.analysis.score || 0}% critérios</small></span>
+              <span className={'scanSignal ' + (item.analysis.direction === 'up' ? 'green' : item.analysis.direction === 'down' ? 'red' : '')}>{item.error ? 'ERRO DE DADOS' : (item.analysis.signal || 'AGUARDAR')}<small>{item.error ? item.error.slice(0, 48) : (item.analysis.score || 0) + '% critérios'}</small></span>
               <ChevronRight size={14}/>
             </button>)}
         </div>
