@@ -34,3 +34,15 @@ Tipo: Web Service
 - Use primeiro em demonstração; não arrisque dinheiro com base apenas nos sinais.
 
 Fonte pública: https://github.com/binance/binance-spot-api-docs
+
+
+## Integração multimercado experimental (Twelve Data)
+- Endpoint protegido por variável de ambiente: `TWELVEDATA_API_KEY`.
+- Verificação: `GET /api/providers/twelvedata/status`.
+- Candles sob demanda: `GET /api/providers/twelvedata/candles?symbol=AAPL&interval=1m`.
+- Ativos permitidos no adaptador: símbolos do catálogo para Forex, cripto e ações dos EUA.
+- O endpoint consulta um ativo por vez, usa cache de 45 segundos e aplica limite interno conservador de 7 consultas por minuto para respeitar o plano gratuito.
+- O plano Basic publicado pela Twelve Data informa 8 créditos por minuto e 800 por dia; também descreve uso interno não exibido publicamente. Verifique os termos do plano antes de expor cotações em um site público.
+- Commodities não são ativadas neste adaptador: a cobertura do plano gratuito não as garante.
+- Os candles são de mercado externo, não da Hezilex. Nenhum sinal é automaticamente tratado como executável ou equivalente ao preço OTC da plataforma.
+- A chave deve ser cadastrada somente em Render > Environment como `TWELVEDATA_API_KEY`; nunca no frontend, GitHub ou conversa.
