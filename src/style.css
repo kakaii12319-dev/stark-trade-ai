@@ -134,3 +134,43 @@ footer{text-align:center;color:#526178;font-size:9px;letter-spacing:2px;padding:
 .paperTrade>div:last-child{text-align:right}
 .paperTrade small{font-size:9px;color:#8290a6}
 @media(min-width:650px){.paperStats{grid-template-columns:repeat(4,1fr)}}
+
+
+/* Paper trading: compact mobile ledger and risk dashboard */
+.paperPerformance{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin:10px 0}
+.paperPerformance>div{min-width:0;display:grid;gap:5px;padding:10px;background:#0b1421;border:1px solid #1b2a3d;border-radius:9px}
+.paperPerformance small{font-size:8px;letter-spacing:.55px;color:#8290a6}
+.paperPerformance b{font-size:14px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.paperRisk{padding:12px;margin:10px 0 13px;background:#0b1421;border:1px solid #26364b;border-radius:10px}
+.paperRisk>div:first-child,.paperRiskMeta{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.paperRisk>div:first-child b{font-size:9px;letter-spacing:.7px}
+.paperRisk>div:first-child span,.paperRiskMeta span{font-size:9px;color:#a3b1c4;font-variant-numeric:tabular-nums}
+.paperRiskTrack{height:7px;margin:10px 0 7px;background:#263247;border-radius:20px;overflow:hidden}
+.paperRiskTrack i{display:block;height:100%;max-width:100%;background:linear-gradient(90deg,#39d9a2,#f0bd69,#ff6578);border-radius:20px;transition:width .2s}
+.paperRisk>small{display:block;color:#8290a6;font-size:9px;line-height:1.4}
+.paperRiskMeta{margin-top:9px;padding-top:8px;border-top:1px solid #1d2a3b}
+.paperRank{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:9px;padding:10px 2px;border-bottom:1px solid #1d2a3b}
+.paperRank b{font-size:10px;overflow-wrap:anywhere}
+.paperRank span{font-size:9px;color:#8290a6;white-space:nowrap}
+.paperRank strong{font-size:10px;text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.paperTrade{min-width:0;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px}
+.paperTrade>div{min-width:0}
+.paperTrade>div:first-child b{font-size:11px;overflow-wrap:anywhere}
+.paperTrade>div:first-child small{line-height:1.45;overflow-wrap:anywhere}
+.paperTrade>div:last-child{min-width:82px;max-width:42%;text-align:right;justify-items:end}
+.paperTrade>div:last-child>b{font-size:11px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.paperTrade>div:last-child>small{white-space:nowrap}
+.paperTrade> b{font-size:11px;white-space:nowrap;text-align:right;font-variant-numeric:tabular-nums}
+.paperClose{margin-top:3px;padding:7px 10px;background:#26364b;color:#dce6f4;font-size:9px}
+.paperStart:disabled,.paperPause:disabled{opacity:.45;cursor:not-allowed}
+@media(max-width:380px){
+  .paperPerformance{gap:6px}
+  .paperPerformance>div{padding:9px 8px}
+  .paperPerformance b{font-size:12px}
+  .paperRank{grid-template-columns:minmax(0,1fr) auto;gap:5px}
+  .paperRank span{grid-column:1;grid-row:2}
+  .paperRank strong{grid-column:2;grid-row:1 / span 2}
+  .paperTrade{gap:5px;padding:10px 0}
+  .paperTrade>div:last-child{min-width:74px;max-width:40%}
+  .paperTrade>div:last-child>b,.paperTrade> b{font-size:10px}
+}
