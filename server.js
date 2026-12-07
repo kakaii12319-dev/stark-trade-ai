@@ -5,43 +5,74 @@ import { fileURLToPath } from 'node:url';
 const app = express();
 const PORT = process.env.PORT || 10000;
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
-const BINANCE_HOSTS = [
-  'https://data-api.binance.vision/api/v3',
-  'https://api.binance.com/api/v3',
-  'https://api1.binance.com/api/v3'
-];
+const OKX = 'https://www.okx.com/api/v5';
+const intervalMs = { '1m': 60000, '5m': 300000, '15m': 900000 };
 
-app.get('/api/health', (_req, res) => res.json({ ok: true, service: 'stark-trade-api' }));
-
-app.get('/api/binance/*', async (req, res) => {
-  const route = '/' + (req.params[0] || '');
-  if (!['/exchangeInfo', '/ticker/24hr', '/klines'].includes(route)) {
-    return res.status(404).json({ error: 'Rota de mercado não permitida.' });
+async function okx(pathname, params = {}) {
+  const query = new URLSearchParams(params).toString();
+  const response = await fetch(OKX + pathname + (query ? '?' + query : ''), {
+    headers: { Accept: 'application/json', 'User-Agent': 'STARK-TRADE-AI/1.1' },
+    signal: AbortSignal.timeout(15000)
+  });
+  const body = await response.json();
+  if (!response.ok || body.code !== '0') {
+    throw new Error('OKX HTTP ' + response.status + ': ' + (body.msg || JSON.stringify(body).slice(0, 180)));
   }
+  return body.data || [];
+}
+
+app.get('/api/health', (_req, res) => res.json({ ok: true, service: 'stark-trade-api', marketSource: 'OKX public market data' }));
+
+app.get('/api/market/*', async (req, res) => {
+  const route = '/' + (req.params[0] || '');
   try {
-    const query = new URLSearchParams(req.query).toString();
-    let lastError;
-    for (const host of BINANCE_HOSTS) {
-      try {
-        const upstream = await fetch(host + route + (query ? '?' + query : ''), {
-          headers: { 'Accept': 'application/json', 'User-Agent': 'STARK-TRADE-AI/1.0' },
-          signal: AbortSignal.timeout(12000)
-        });
-        const body = await upstream.text();
-        if (!upstream.ok) {
-          lastError = 'Binance HTTP ' + upstream.status + ': ' + body.slice(0, 180);
-          continue;
-        }
-        res.set('Cache-Control', route === '/exchangeInfo' ? 'public, max-age=300' : 'public, max-age=2');
-        res.type('application/json').send(body);
-        return;
-      } catch (error) {
-        lastError = error?.message || 'Falha de conexão com a fonte';
-      }
+    if (route === '/exchangeInfo') {
+      const data = await okx('/public/instruments', { instType: 'SPOT' });
+      const symbols = data.filter(x => x.state === 'live').map(x => ({
+        symbol: String(x.instId).replace('-', ''),
+        baseAsset: x.baseCcy,
+        quoteAsset: x.quoteCcy,
+        status: 'TRADING',
+        isSpotTradingAllowed: true
+      }));
+      res.set('Cache-Control', 'public, max-age=300').json({ symbols });
+      return;
     }
-    res.status(502).json({ error: 'Servidor não conseguiu consultar a Binance.', detail: lastError });
+    if (route === '/ticker/24hr') {
+      const data = await okx('/market/tickers', { instType: 'SPOT' });
+      const tickers = data.map(x => {
+        const open = Number(x.open24h || 0);
+        const last = Number(x.last || 0);
+        return {
+          symbol: String(x.instId).replace('-', ''),
+          lastPrice: x.last,
+          quoteVolume: x.volCcy24h,
+          priceChangePercent: open > 0 ? ((last - open) / open) * 100 : 0
+        };
+      });
+      res.set('Cache-Control', 'public, max-age=2').json(tickers);
+      return;
+    }
+    if (route === '/klines') {
+      const symbol = String(req.query.symbol || '').toUpperCase();
+      const bar = String(req.query.interval || '1m');
+      const limit = Math.min(300, Math.max(1, Number(req.query.limit || 120)));
+      if (!/^[A-Z0-9]+USDT$/.test(symbol) || !intervalMs[bar]) {
+        return res.status(400).json({ error: 'Par ou intervalo inválido.' });
+      }
+      const instId = symbol.slice(0, -4) + '-USDT';
+      const data = await okx('/market/candles', { instId, bar, limit: String(limit) });
+      const duration = intervalMs[bar];
+      const rows = data.map(c => {
+        const time = Number(c[0]);
+        return [time, c[1], c[2], c[3], c[4], c[5], time + duration - 1];
+      }).reverse();
+      res.set('Cache-Control', 'public, max-age=2').json(rows);
+      return;
+    }
+    return res.status(404).json({ error: 'Rota de mercado não permitida.' });
   } catch (error) {
-    res.status(500).json({ error: 'Falha no proxy de mercado.', detail: error?.message });
+    res.status(502).json({ error: 'Não foi possível consultar os dados públicos da OKX.', detail: error?.message || 'Falha de conexão com a fonte.' });
   }
 });
 
