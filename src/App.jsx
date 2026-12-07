@@ -255,7 +255,8 @@ export default function App() {
       try { await Notification.requestPermission(); } catch {}
     }
     setAlertsEnabled(true);
-    setAlertMessage(Notification.permission === 'granted' ? 'Notificações permitidas' : 'Alertas ativos dentro do painel');
+    const permission = 'Notification' in window ? Notification.permission : 'unsupported';
+    setAlertMessage(permission === 'granted' ? 'Notificações permitidas' : 'Alertas ativos dentro do painel');
   }
 
   function addTrade(result) {
