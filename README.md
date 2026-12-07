@@ -1,31 +1,24 @@
 # STARK TRADE AI
 
-Painel web mobile-first para gerenciamento e simulação de operações.
+Painel web responsivo para análise técnica demonstrativa e simulação educativa.
 
-## Estado atual
-- Interface responsiva para iPhone.
-- Dashboard de capital, resultado simulado, taxa de acerto e histórico.
-- Simulador manual de ganhos e perdas.
-- Área preparada para um futuro módulo de análise técnica.
-
-## Limitações importantes
-O gráfico desta versão é ilustrativo, não é cotação ao vivo. Não existe integração com a Hezilex, captura de outra aba do Safari, leitura automática de candles nem execução de ordens. Para ativar análise real será necessária uma fonte de dados de mercado autorizada e compatível, com validação de diferenças de preço e permissões da plataforma. Não insira senhas, cookies, chaves privadas ou dados de acesso da Hezilex.
-
-Use esta versão somente em simulação. Verifique de forma independente a situação regulatória da plataforma e as condições de depósito e saque antes de considerar qualquer operação real.
-
-## Rodar localmente
-```bash
-npm install
-npm run dev
-```
-
-## Publicar no Render
-Crie um **Static Site** apontando para este repositório:
-- Build Command: `npm install && npm run build`
+## Publicação no Render
+Tipo: Static Site
+- Build Command: `yarn install && yarn build` (ou `npm install && npm run build`)
 - Publish Directory: `dist`
 
-## Próximos módulos
-1. Backend seguro para dados de mercado licenciados.
-2. Indicadores técnicos calculados sobre candles reais.
-3. Alertas explicáveis e registro de desempenho.
-4. Testes históricos e modo paper trading.
+## Módulo de mercado
+A aplicação carrega candles Spot públicos da Binance por REST e acompanha o candle atual via WebSocket:
+- Ativos: LTC/USDT, BTC/USDT e ETH/USDT
+- Períodos: 1m, 5m e 15m
+- Indicadores: EMA 9, EMA 21, RSI 14 e MACD 12/26/9
+- Leitura heurística: COMPRA POTENCIAL, VENDA POTENCIAL ou AGUARDAR
+
+Fonte de dados pública documentada pela Binance: https://github.com/binance/binance-spot-api-docs
+
+## Limitações importantes
+- A cotação é da Binance Spot em USDT, não da Hezilex. Os preços e candles podem divergir.
+- A leitura é uma regra técnica simples, não uma estratégia validada, não é probabilidade de acerto e não garante resultados.
+- A aplicação não lê outra aba ou a tela do iPhone e não se conecta à conta Hezilex.
+- Não há execução de ordens, login de corretora, nem solicitação de senhas, cookies ou chaves.
+- Use primeiro em demonstração. O painel não oferece recomendação financeira.
