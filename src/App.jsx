@@ -290,7 +290,6 @@ export default function App() {
     let timer;
     async function loadHistory() {
       try {
-        if (!candles.length) setConnection('connecting');
         const response = await marketFetch('/klines?symbol=' + selectedSymbol + '&interval=' + interval + '&limit=120');
         const rows = await response.json();
         if (!active) return;
