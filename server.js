@@ -1,4 +1,5 @@
 import express from 'express';
+import { createHmac } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -22,6 +23,44 @@ async function okx(pathname, params = {}) {
 }
 
 app.get('/api/health', (_req, res) => res.json({ ok: true, service: 'stark-trade-api', marketSource: 'OKX public market data' }));
+
+app.get('/api/binance-testnet/connection', async (_req, res) => {
+  const apiKey = process.env.BINANCE_API_KEY;
+  const secretKey = process.env.BINANCE_SECRET_KEY;
+  if (!apiKey || !secretKey) {
+    return res.status(503).json({ connected: false, error: 'Configure BINANCE_API_KEY e BINANCE_SECRET_KEY no ambiente privado do Render.' });
+  }
+  try {
+    const params = new URLSearchParams({
+      recvWindow: '5000',
+      timestamp: String(Date.now())
+    });
+    const signature = createHmac('sha256', secretKey).update(params.toString()).digest('hex');
+    const response = await fetch('https://testnet.binance.vision/api/v3/account?' + params.toString() + '&signature=' + signature, {
+      headers: { 'X-MBX-APIKEY': apiKey, Accept: 'application/json' },
+      signal: AbortSignal.timeout(12000)
+    });
+    const body = await response.json();
+    if (!response.ok) {
+      return res.status(502).json({
+        connected: false,
+        error: body?.msg || 'A Binance Testnet recusou a autenticação.',
+        code: body?.code ?? null
+      });
+    }
+    return res.json({
+      connected: true,
+      environment: 'BINANCE SPOT TESTNET',
+      accountType: body.accountType || 'SPOT',
+      canTrade: Boolean(body.canTrade),
+      canWithdraw: Boolean(body.canWithdraw),
+      message: 'Autenticação validada. Nenhuma ordem foi enviada.'
+    });
+  } catch (_error) {
+    return res.status(502).json({ connected: false, error: 'Não foi possível alcançar a Binance Spot Testnet. Tente novamente.' });
+  }
+});
+
 
 app.get('/api/market/*', async (req, res) => {
   const route = '/' + (req.params[0] || '');
