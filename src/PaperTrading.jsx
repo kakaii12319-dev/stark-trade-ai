@@ -56,7 +56,8 @@ export default function PaperTrading({ scanResults }) {
 
     // Atualiza posições e encerra somente quando o preço observado toca stop ou alvo.
     for (const item of items) {
-      if (!item || item.error || !item.symbol || !Number.isFinite(Number(item.lastPrice)) || Number(item.lastPrice) <= 0) continue;
+      if (!item || item.error || !item.symbol || !item.scannedAt || now - Number(item.scannedAt) > MAX_SIGNAL_AGE_MS) continue;
+      if (!Number.isFinite(Number(item.lastPrice)) || Number(item.lastPrice) <= 0) continue;
       const price = Number(item.lastPrice);
       nextOpen = nextOpen.map(trade => {
         if (trade.symbol !== item.symbol) return trade;
