@@ -485,7 +485,7 @@ export default function App() {
 
       <section className="panel chartPanel">
         <div className="panelHead">
-          <div><small className="eyebrow">{externalAsset ? 'FONTE EXTERNA · TWELVE DATA' : 'COTAÇÃO PÚBLICA · OKX'}</small><h2>{externalAsset ? externalAsset.name : selectedSymbol} <span className="muted">{currentPrice == null ? '· carregando' : '· ' + money(currentPrice)}</span></h2></div>'</div>
+          <div><small className="eyebrow">{externalAsset ? 'FONTE EXTERNA · TWELVE DATA' : 'COTAÇÃO PÚBLICA · OKX'}</small><h2>{externalAsset ? externalAsset.name : selectedSymbol} <span className="muted">{currentPrice == null ? '· carregando' : '· ' + money(currentPrice)}</span></h2></div>
           <div className="marketSelectors">
             <select aria-label="Moeda do gráfico" value={externalAsset ? externalAsset.symbol : asset} onChange={event => { setExternalAsset(null); setAsset(event.target.value); }}>
               {externalAsset && <option value={externalAsset.symbol}>{externalAsset.name} · externo</option>}
