@@ -14,10 +14,7 @@ const INTERVALS = ['1m', '5m', '15m'];
 const STABLE_BASES = new Set(['USDT','USDC','BUSD','TUSD','FDUSD','DAI','USDP','USDE','UST','EUR','TRY','BRL','GBP','AUD','BIDR','IDRT','NGN','RUB','UAH','ZAR']);
 const LEVERAGED_SUFFIXES = ['UP','DOWN','BULL','BEAR','2L','2S','3L','3S'];
 const money = value => Number(value || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 4 });
-const shortTime = value => new Date(value).toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' });
-const brazilDateTime = value => new Date(value).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' });
-const intervalMs = value => ({ '1m': 60000, '5m': 300000, '15m': 900000 }[value] || 60000);
-const countdown = (target, now) => { const left = Math.max(0, target - now); return String(Math.floor(left / 60000)).padStart(2, '0') + ':' + String(Math.floor((left % 60000) / 1000)).padStart(2, '0'); };
+const shortTime = value => new Date(value).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
 const safeRead = (key, fallback) => {
   try { const value = localStorage.getItem(key); return value ? JSON.parse(value) : fallback; }
   catch { return fallback; }
@@ -137,9 +134,9 @@ function evaluatePending(history, candles, symbol) {
   const indexByTime = new Map(closed.map((c, i) => [c.time, i]));
   let changed = false;
   const next = history.map(item => {
-    if (item.symbol !== symbol || !['PENDENTE', 'CONFIRMADA'].includes(item.status)) return item;
+    if (item.symbol !== symbol || item.status !== 'PENDENTE') return item;
     const index = indexByTime.get(item.candleTime);
-    if (index == null || !closed[index + 1]) return item.validUntil && Date.now() > item.validUntil ? { ...item, status: 'CANCELADA', cancelledAt: Date.now(), cancelReason: 'A janela de entrada terminou sem confirmação de execução.' } : item;
+    if (index == null || !closed[index + 1]) return item;
     const nextClose = closed[index + 1].close;
     const delta = nextClose - item.entryPrice;
     const won = item.direction === 'up' ? delta > 0 : delta < 0;
@@ -171,12 +168,10 @@ export default function App() {
   const [alertsEnabled, setAlertsEnabled] = useState(false);
   const [alertMessage, setAlertMessage] = useState('Alertas desativados');
   const [signalHistory, setSignalHistory] = useState(() => safeRead('stark-signal-history', []));
-  const [clockNow, setClockNow] = useState(Date.now());
   const alertedSignalsRef = useRef(new Set());
 
   useEffect(() => { localStorage.setItem('stark-signal-history', JSON.stringify(signalHistory.slice(0, 500))); }, [signalHistory]);
-  useEffect(() => { const timer = setInterval(() => setClockNow(Date.now()), 1000); return () => clearInterval(timer); }, []);
-  useEffect(() => { const timer = setInterval(() => { const now = Date.now(); setSignalHistory(previous => { let changed = false; const next = previous.map(item => { if (['PENDENTE', 'CONFIRMADA'].includes(item.status) && item.validUntil && now > item.validUntil) { changed = true; return { ...item, status: 'CANCELADA', cancelledAt: now, cancelReason: 'A janela de entrada terminou. O sinal não deve ser usado atrasado.' }; } return item; }); return changed ? next : previous; }); }, 1000); return () => clearInterval(timer); }, []);
+  useEffect(() => { const timer = setInterval(() => { const now = Date.now(); setSignalHistory(previous => { let changed = false; const next = previous.map(item => { if (item.status === 'PENDENTE' && item.validUntil && now >= item.validUntil) { changed = true; return { ...item, status: 'CANCELADA', cancelledAt: now, cancelReason: 'Janela de entrada encerrada; sinal expirado.' }; } return item; }); return changed ? next : previous; }); }, 1000); return () => clearInterval(timer); }, []);
   useEffect(() => { localStorage.setItem('stark-sim-trades', JSON.stringify(trades)); }, [trades]);
 
   useEffect(() => {
@@ -257,15 +252,10 @@ export default function App() {
           if (a.direction === 'wait' || !a.candleTime) return;
           const id = item.symbol + '-' + interval + '-' + a.candleTime + '-' + a.direction;
           if (next.some(entry => entry.id === id)) return;
-          const createdAt = Date.now();
-          const validUntil = a.candleTime + intervalMs(interval) * 2;
-          const stillValid = createdAt <= validUntil;
           next = [{
             id, symbol: item.symbol, interval, direction: a.direction,
             signal: a.signal, score: a.score, candleTime: a.candleTime,
-            entryPrice: a.entryPrice, createdAt, validUntil,
-            status: stillValid ? 'CONFIRMADA' : 'CANCELADA',
-            ...(stillValid ? {} : { cancelledAt: createdAt, cancelReason: 'O scanner encontrou o sinal depois do fim da janela.' })
+            entryPrice: a.entryPrice, createdAt: Date.now(), validUntil: Date.now() + (interval === '1m' ? 60000 : interval === '5m' ? 300000 : 900000), status: 'PENDENTE'
           }, ...next].slice(0, 500);
         });
         return next;
@@ -373,16 +363,6 @@ export default function App() {
       return rank(b) - rank(a) || (b.analysis.score || 0) - (a.analysis.score || 0) || (b.quoteVolume || 0) - (a.quoteVolume || 0);
     }), [scanResults, search, scannerFilter]);
   const visibleResults = filteredResults.slice(0, 35);
-  const topOpportunities = Object.values(scanResults)
-    .filter(item => item.analysis && item.analysis.direction !== 'wait' && item.analysis.score >= 80)
-    .sort((x, y) => (y.analysis.score || 0) - (x.analysis.score || 0) || (y.quoteVolume || 0) - (x.quoteVolume || 0))
-    .slice(0, 10);
-  const pendingSignals = signalHistory.filter(x => ['PENDENTE', 'CONFIRMADA'].includes(x.status) && (!x.validUntil || x.validUntil > clockNow)).length;
-  const activeEntrySignals = signalHistory.filter(x => ['PENDENTE', 'CONFIRMADA'].includes(x.status) && (!x.validUntil || x.validUntil > clockNow)).slice(0, 5);
-  const cancelledSignals = signalHistory.filter(x => x.status === 'CANCELADA').slice(0, 3);
-  const signalAccuracy = historyDone ? Math.round(historyWins / historyDone * 100) : 0;
-  const buyResults = Object.values(scanResults).filter(x => x.analysis && x.analysis.direction === 'up').length;
-  const sellResults = Object.values(scanResults).filter(x => x.analysis && x.analysis.direction === 'down').length;
 
   useEffect(() => {
     if (!alertsEnabled) return;
@@ -436,19 +416,6 @@ export default function App() {
         <article><ShieldCheck /><small>ACERTO DO TESTE 1 CANDLE</small><strong>{historyDone ? Math.round(historyWins / historyDone * 100) : 0}%</strong></article>
       </section>
 
-      <section className="panel entryBoard">
-        <div className="panelHead"><div><small className="eyebrow">HORÁRIO DE BRASÍLIA · BUSCA 24 HORAS</small><h2>Central de entradas</h2></div><span className="pill">{new Date(clockNow).toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit', second: '2-digit' })}</span></div>
-        <p className="entryIntro">O scanner procura sinais durante todo o dia e toda a noite. Uma entrada só aparece como confirmada quando os critérios técnicos são atendidos em candle fechado. O sinal é informativo e não envia ordens.</p>
-        {activeEntrySignals.length === 0 ? <div className="entryEmpty"><b>AGUARDAR · SEM ENTRADA CONFIRMADA</b><span>Nenhuma moeda está dentro de uma janela técnica válida neste instante. Não entre atrasado em um sinal antigo.</span></div> : activeEntrySignals.map(item => <div className={'entrySignal ' + (item.direction === 'up' ? 'up' : 'down')} key={item.id}>
-          <div className="entrySignalTop"><b>ENTRADA CONFIRMADA</b><span>{item.direction === 'up' ? '▲ COMPRA' : '▼ VENDA'}</span></div>
-          <strong className="entryCoin">{item.symbol}</strong>
-          <div className="entryDetails"><span>Confirmada às <b>{brazilDateTime(item.createdAt)}</b></span><span>Preço de referência <b>{money(item.entryPrice)}</b></span><span>Período <b>{item.interval}</b></span><span>Critérios alinhados <b>{item.score}%</b></span></div>
-          <div className="entryValidity"><span>Janela restante</span><b>{countdown(item.validUntil || item.createdAt + intervalMs(item.interval), clockNow)}</b></div>
-          <small>Se a janela zerar, o sinal deixa de valer. A cotação é da Binance Spot e pode diferir da Hezilex.</small>
-        </div>)}
-        {cancelledSignals.length > 0 && <div className="cancelledBox"><b>ÚLTIMAS ENTRADAS CANCELADAS</b>{cancelledSignals.map(item => <div key={item.id}><span>{item.symbol} · {item.direction === 'up' ? 'COMPRA' : 'VENDA'}</span><strong>ENTRADA CANCELADA</strong><small>{item.cancelReason || 'Janela de validade encerrada.'} · {brazilDateTime(item.cancelledAt || item.createdAt)}</small></div>)}</div>}
-      </section>
-
       <section className="panel chartPanel">
         <div className="panelHead">
           <div><small className="eyebrow">COTAÇÃO PÚBLICA · BINANCE</small><h2>{selectedSymbol} <span className="muted">{currentPrice == null ? '· carregando' : '· $' + money(currentPrice)}</span></h2></div>
@@ -484,72 +451,6 @@ export default function App() {
             <button className={scannerFilter === 'WAIT' ? 'selected' : ''} onClick={() => setScannerFilter('WAIT')}>Aguardar</button>
           </div>
         </div>
-        <div className="opportunityPanel">
-          <div className="opportunityHeading">
-            <div><small className="eyebrow">SINAIS CONFIRMADOS PELOS CRITÉRIOS</small><b>TOP 10 OPORTUNIDADES</b></div>
-            <span className="pill">{topOpportunities.length}/10</span>
-          </div>
-          <div className="opportunityCounts"><span className="green">▲ {buyResults} compras</span><span className="red">▼ {sellResults} vendas</span></div>
-          {topOpportunities.length === 0 ? <p className="empty">Nenhuma oportunidade com confirmação suficiente neste ciclo. O STARK prefere aguardar a forçar um sinal.</p> :
-            topOpportunities.map((item, index) => <button className="opportunityRow" key={item.symbol} onClick={() => setAsset(item.baseAsset)}>
-              <b className="opportunityRank">{index + 1}</b>
-              <span><strong>{item.baseAsset}</strong><small>{item.symbol} · {item.analysis.score}% critérios</small></span>
-              <span className={item.analysis.direction === 'up' ? 'green' : 'red'}>{item.analysis.direction === 'up' ? 'COMPRA' : 'VENDA'}<small>{item.lastPrice ? ' <p className="empty">Aguardando a primeira varredura. O STARK percorre os pares em lotes para respeitar os limites públicos da Binance.</p> :
-            visibleResults.map(item => <button className="scanRow" key={item.symbol} onClick={() => setAsset(item.baseAsset)}>
-              <span className="coinName"><b>{item.baseAsset}</b><small>{item.symbol}</small></span>
-              <span className="coinPrice">{item.lastPrice ? '$' + money(item.lastPrice) : '—'}<small>{item.changePct >= 0 ? '+' : ''}{Number(item.changePct || 0).toFixed(2)}% 24h</small></span>
-              <span className={'scanSignal ' + (item.analysis.direction === 'up' ? 'green' : item.analysis.direction === 'down' ? 'red' : '')}>{item.analysis.signal || 'AGUARDAR'}<small>{item.analysis.score || 0}% critérios</small></span>
-              <ChevronRight size={14}/>
-            </button>)}
-        </div>
-        <p className="methodNote">O radar descobre pares Spot em USDT com negociação ativa, exclui stablecoins e tokens alavancados e percorre a lista em lotes. A atualização de cada moeda pode levar mais de um minuto conforme o tamanho da lista. Não inclui todas as moedas existentes no mundo nem pares exclusivos da Hezilex.</p>
-      </section>
-
-      <section className="panel ai">
-        <div className="aiTitle"><BrainCircuit /><div><h2>STARK AI ANALYST</h2><small>ANÁLISE DO GRÁFICO SELECIONADO</small></div><span className={'pill ' + analysis.direction}>{analysis.direction === 'up' ? 'ALTA' : analysis.direction === 'down' ? 'BAIXA' : 'AGUARDAR'}</span></div>
-        <div className={'analysis signalBox ' + analysis.direction}><div className="signal">{analysis.signal}</div><p>{analysis.reason}</p><div className="score"><span>Critérios alinhados (não é probabilidade)</span><b>{analysis.score}%</b></div><div className="scoreBar"><i style={{width: analysis.score + '%'}} /></div></div>
-        <div className="checks">
-          <span><ScanLine /> EMA 9 / EMA 21 <b>{analysis.fast && analysis.slow ? (analysis.fast > analysis.slow ? 'ALTA' : 'BAIXA') : '—'}</b></span>
-          <span><Activity /> RSI (14) <b>{analysis.rsi == null ? '—' : analysis.rsi.toFixed(1)}</b></span>
-          <span><TrendingUp /> MACD (12, 26, 9) <b>{analysis.histogram == null ? '—' : analysis.histogram > 0 ? 'POSITIVO' : 'NEGATIVO'}</b></span>
-          <span><CandlestickChart /> Candle fechado <b>{analysis.pattern}</b></span>
-        </div>
-        <div className="confirmationList"><b>CONFIRMAÇÕES</b>{analysis.checks.map(item => <div key={item.label}><span>{item.label}</span><strong className={item.up ? 'green' : item.down ? 'red' : ''}>{item.up ? 'ALTA' : item.down ? 'BAIXA' : 'PENDENTE'}</strong></div>)}</div>
-        <div className="alertControls"><div><Bell size={18}/><span><b>Alertas de sinal do scanner</b><small>{alertMessage}</small></span></div><button className={alertsEnabled ? 'alertOn' : 'alertOff'} onClick={toggleAlerts}>{alertsEnabled ? <Bell size={15}/> : <BellOff size={15}/>} {alertsEnabled ? 'Desativar' : 'Ativar alertas'}</button></div>
-        <p className="methodNote">Os sinais usam candles encerrados e exigem confirmação conjunta de tendência, MACD, RSI, candle e filtro lateral. São regras experimentais, não validadas como estratégia lucrativa. Alertas não executam operações.</p>
-      </section>
-
-      <section className="panel">
-        <div className="panelHead"><div><small className="eyebrow">TESTE HISTÓRICO</small><h2>Resultados dos sinais · 1 candle</h2></div><span className="pill">{historyDone} avaliados</span></div>
-        <div className="historyStats"><div><small>ACERTOS</small><b className="green">{historyWins}</b></div><div><small>ERROS</small><b className="red">{historyLosses}</b></div><div><small>ATIVAS</small><b>{pendingSignals}</b></div><div><small>TAXA DIRECIONAL</small><b>{signalAccuracy}%</b></div></div>
-        <p className="historyCaption">Compras: {buyResults} · Vendas: {sellResults} · Sinais aguardando avaliação: {pendingSignals}</p>
-        {signalHistory.length === 0 ? <p className="empty">Nenhum sinal confirmado ainda. O histórico será preenchido automaticamente quando os critérios forem atendidos.</p> :
-          signalHistory.slice(0, 30).map(item => <div className="trade signalTrade" key={item.id}><span><b>{item.symbol}</b><small>{item.signal} · {shortTime(item.candleTime)}</small></span><span className={item.status === 'ACERTO' ? 'green' : item.status === 'ERRO' || item.status === 'CANCELADA' ? 'red' : 'green'}>{item.status === 'CONFIRMADA' || item.status === 'PENDENTE' ? 'ENTRADA CONFIRMADA' : item.status === 'CANCELADA' ? 'ENTRADA CANCELADA' : item.status}</span></div>)}
-        <button className="clear historyClear" onClick={() => { if (window.confirm('Apagar todo o histórico local de sinais?')) setSignalHistory([]); }}>Apagar histórico</button>
-        <p className="methodNote">A avaliação compara o fechamento do candle seguinte com o preço do sinal. É apenas um teste direcional de 1 candle; não reproduz payout, spread, atraso, regras ou execução da Hezilex e não representa resultado financeiro real.</p>
-      </section>
-
-      <section className="panel controls">
-        <div className="panelHead"><div><small className="eyebrow">GESTÃO DE RISCO</small><h2>Simulador de operações</h2></div><span className="pill">SEM DINHEIRO REAL</span></div>
-        <label>Capital inicial (R$)<input type="number" min="0" step="1" value={capital} onChange={event => setCapital(Math.max(0, Number(event.target.value)))} /></label>
-        <label>Valor por operação simulada (R$)<input type="number" min=".01" step=".5" value={stake} onChange={event => setStake(Math.max(.01, Number(event.target.value)))} /><small className="risk">R$ {money(stake)} equivale a {riskPercent.toFixed(1).replace('.', ',')}% do capital inicial.</small></label>
-        {riskPercent >= 5 && <p className="riskWarning">Atenção: esse valor representa uma parcela elevada do capital. Este painel é apenas um simulador.</p>}
-        <div className="actions"><button className="win" onClick={() => addTrade('win')}>Registrar ganho simulado</button><button className="loss" onClick={() => addTrade('loss')}>Registrar perda simulada</button></div>
-      </section>
-
-      <section className="panel">
-        <div className="panelHead"><h2>Histórico manual de simulação</h2><button className="clear" onClick={() => setTrades([])}>Limpar</button></div>
-        {trades.length === 0 ? <p className="empty">Nenhuma operação simulada registrada.</p> : trades.map(trade => <div className="trade" key={trade.id}><span className={trade.pnl > 0 ? 'green' : 'red'}>{trade.result === 'win' ? 'Ganho' : 'Perda'} · {trade.time}</span><b className={trade.pnl > 0 ? 'green' : 'red'}>{trade.pnl > 0 ? '+' : ''}R$ {money(trade.pnl)}</b></div>)}
-      </section>
-      <footer>STARK TRADE AI · SCANNER MULTIMOEDAS · SEM EXECUÇÃO DE ORDENS</footer>
-    </main>
-  );
-}
- + money(item.lastPrice) : '—'}</small></span>
-              <ChevronRight size={14}/>
-            </button>)}
-          <p className="methodNote">Ranking técnico dos sinais encontrados na última varredura. Não é previsão, probabilidade de lucro nem recomendação de entrada.</p>
-        </div>
         <div className="scanList">
           {visibleResults.length === 0 ? <p className="empty">Aguardando a primeira varredura. O STARK percorre os pares em lotes para respeitar os limites públicos da Binance.</p> :
             visibleResults.map(item => <button className="scanRow" key={item.symbol} onClick={() => setAsset(item.baseAsset)}>
@@ -580,7 +481,7 @@ export default function App() {
         <div className="panelHead"><div><small className="eyebrow">TESTE HISTÓRICO</small><h2>Resultados dos sinais · 1 candle</h2></div><span className="pill">{historyDone} avaliados</span></div>
         <div className="historyStats"><div><small>ACERTOS</small><b className="green">{historyWins}</b></div><div><small>ERROS</small><b className="red">{historyLosses}</b></div><div><small>PENDENTES</small><b>{signalHistory.filter(x => x.status === 'PENDENTE').length}</b></div><div><small>TAXA</small><b>{historyDone ? Math.round(historyWins / historyDone * 100) : 0}%</b></div></div>
         {signalHistory.length === 0 ? <p className="empty">Nenhum sinal confirmado ainda. O histórico será preenchido automaticamente quando os critérios forem atendidos.</p> :
-          signalHistory.slice(0, 30).map(item => <div className="trade signalTrade" key={item.id}><span><b>{item.symbol}</b><small>{item.signal} · {shortTime(item.candleTime)}</small></span><span className={item.status === 'ACERTO' ? 'green' : item.status === 'ERRO' ? 'red' : ''}>{item.status}</span></div>)}
+          signalHistory.slice(0, 30).map(item => <div className="trade signalTrade" key={item.id}><span><b>{item.symbol}</b><small>{item.signal} · {shortTime(item.candleTime)}</small></span><span className={item.status === 'ACERTO' ? 'green' : item.status === 'ERRO' || item.status === 'CANCELADA' ? 'red' : 'green'}>{item.status === 'PENDENTE' ? 'ENTRADA CONFIRMADA' : item.status === 'CANCELADA' ? 'ENTRADA CANCELADA' : item.status}</span></div>)}
         <button className="clear historyClear" onClick={() => { if (window.confirm('Apagar todo o histórico local de sinais?')) setSignalHistory([]); }}>Apagar histórico</button>
         <p className="methodNote">A avaliação compara o fechamento do candle seguinte com o preço do sinal. É apenas um teste direcional de 1 candle; não reproduz payout, spread, atraso, regras ou execução da Hezilex e não representa resultado financeiro real.</p>
       </section>
