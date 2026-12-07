@@ -69,6 +69,8 @@ function intervalMilliseconds(interval) {
 }
 const INTERVALS = ['1m', '5m', '15m'];
 const MIN_TESTS_FOR_ALERT = 10;
+const SCANNER_INTERVAL = '5m';
+const SCANNER_INTERVAL_MS = 5 * 60 * 1000;
 const STABLE_BASES = new Set(['USDT','USDC','BUSD','TUSD','FDUSD','DAI','USDP','USDE','UST','EUR','TRY','BRL','GBP','AUD','BIDR','IDRT','NGN','RUB','UAH','ZAR']);
 const LEVERAGED_SUFFIXES = ['UP','DOWN','BULL','BEAR','2L','2S','3L','3S'];
 const money = value => Number(value || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 4 });
@@ -286,7 +288,7 @@ export default function App() {
       const batch = symbols.slice(cursor, cursor + BATCH_SIZE);
       const results = await Promise.all(batch.map(async symbol => {
         try {
-          const response = await marketFetch('/klines?symbol=' + symbol + '&interval=' + interval + '&limit=80');
+          const response = await marketFetch('/klines?symbol=' + symbol + '&interval=' + SCANNER_INTERVAL + '&limit=80');
           if (!response.ok) throw new Error('HTTP ' + response.status);
           const rows = await response.json();
           const parsed = parseCandles(rows);
@@ -311,12 +313,12 @@ export default function App() {
           next = evaluatePending(next, item.candles, item.symbol);
           const a = item.analysis;
           if (a.direction === 'wait' || !a.candleTime) return;
-          const id = item.symbol + '-' + interval + '-' + a.candleTime + '-' + a.direction;
+          const id = item.symbol + '-' + SCANNER_INTERVAL + '-' + a.candleTime + '-' + a.direction;
           if (next.some(entry => entry.id === id)) return;
           next = [{
-            id, symbol: item.symbol, interval, direction: a.direction,
+            id, symbol: item.symbol, interval: SCANNER_INTERVAL, direction: a.direction,
             signal: a.signal, score: a.score, candleTime: a.candleTime,
-            entryPrice: a.entryPrice, createdAt: Date.now(), validUntil: Date.now() + (interval === '1m' ? 60000 : interval === '5m' ? 300000 : 900000), status: 'PENDENTE'
+            entryPrice: a.entryPrice, createdAt: Date.now(), scheduledFor: a.candleTime + SCANNER_INTERVAL_MS, validUntil: a.candleTime + (2 * SCANNER_INTERVAL_MS), status: 'PENDENTE'
           }, ...next].slice(0, 500);
         });
         return next;
@@ -335,7 +337,7 @@ export default function App() {
 
     loadUniverse();
     return () => { active = false; if (timer) clearTimeout(timer); };
-  }, [interval]);
+  }, []);
 
   const selectedSymbol = asset + 'USDT';
   useEffect(() => {
@@ -412,7 +414,7 @@ export default function App() {
       (perCoinStats[item.symbol]?.done || 0) >= MIN_TESTS_FOR_ALERT
     );
     candidates.forEach(item => {
-      const key = item.symbol + '-' + interval + '-' + item.analysis.candleTime + '-' + item.analysis.direction;
+      const key = item.symbol + '-' + SCANNER_INTERVAL + '-' + item.analysis.candleTime + '-' + item.analysis.direction;
       if (alertedSignalsRef.current.has(key)) return;
       alertedSignalsRef.current.add(key);
       const message = item.symbol + ' · ' + item.analysis.signal + ' · candle fechado';
@@ -420,7 +422,7 @@ export default function App() {
       if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted') new Notification('STARK TRADE AI', { body: message });
       try { const audio = audioContextRef.current; if (audio && audio.state === 'running') { const oscillator = audio.createOscillator(); const gain = audio.createGain(); oscillator.type = 'sine'; oscillator.frequency.value = 880; gain.gain.setValueAtTime(0.0001, audio.currentTime); gain.gain.exponentialRampToValueAtTime(0.12, audio.currentTime + 0.03); gain.gain.exponentialRampToValueAtTime(0.0001, audio.currentTime + 0.28); oscillator.connect(gain); gain.connect(audio.destination); oscillator.start(); oscillator.stop(audio.currentTime + 0.3); } } catch {}
     });
-  }, [alertsEnabled, scanResults, interval, perCoinStats]);
+  }, [alertsEnabled, scanResults, perCoinStats]);
 
   async function toggleAlerts() {
     if (alertsEnabled) { setAlertsEnabled(false); setAlertMessage('Alertas desativados'); return; }
@@ -502,7 +504,7 @@ export default function App() {
             </button>)}
         </div>
         {priorityOpportunities.length > 0 && <div className="opportunityPanel"><div className="opportunityHeading"><div><small className="eyebrow">MONITORAMENTO PRIORITÁRIO</small><b>Moedas com sinal potencial</b></div><span className="pill">{priorityOpportunities.length} EM FOCO</span></div>{priorityOpportunities.map(item => <div className="opportunityRow" key={item.symbol}><span className="opportunityRank">•</span><span><strong>{item.symbol}</strong><small>{item.analysis.direction === 'up' ? 'COMPRA potencial' : 'VENDA potencial'} · {perCoinStats[item.symbol]?.done || 0} testes históricos</small></span><span className={item.analysis.direction === 'up' ? 'green' : 'red'}>{item.analysis.score}%<small>critérios</small></span></div>)}</div>}
-        <p className="methodNote">O radar descobre pares Spot em USDT com negociação ativa, exclui stablecoins e tokens alavancados e percorre a lista em lotes. A atualização de cada moeda pode levar mais de um minuto conforme o tamanho da lista. Não inclui todas as moedas existentes no mundo nem pares exclusivos da Hezilex.</p>
+        <p className="methodNote">O radar analisa sinais em candles fechados de 5 minutos, independentemente do período escolhido no gráfico. A janela exibida é uma previsão de horário para reavaliação, não uma ordem nem confirmação automática de entrada. O radar descobre pares Spot em USDT com negociação ativa, exclui stablecoins e tokens alavancados e percorre a lista em lotes. A atualização de cada moeda pode levar mais de um minuto conforme o tamanho da lista. Não inclui todas as moedas existentes no mundo nem pares exclusivos da Hezilex.</p>
       </section>
 
       <section className="panel ai">
@@ -541,7 +543,7 @@ export default function App() {
         <div className="panelHead"><div><small className="eyebrow">TESTE HISTÓRICO</small><h2>Resultados dos sinais · 1 candle</h2></div><span className="pill">{historyDone} avaliados</span></div>
         <div className="historyStats"><div><small>ACERTOS</small><b className="green">{historyWins}</b></div><div><small>ERROS</small><b className="red">{historyLosses}</b></div><div><small>PENDENTES</small><b>{signalHistory.filter(x => x.status === 'PENDENTE').length}</b></div><div><small>TAXA</small><b>{historyDone ? Math.round(historyWins / historyDone * 100) : 0}%</b></div></div>
         {signalHistory.length === 0 ? <p className="empty">Nenhum sinal confirmado ainda. O histórico será preenchido automaticamente quando os critérios forem atendidos.</p> :
-          signalHistory.slice(0, 30).map(item => { const secondsLeft = item.status === 'PENDENTE' && item.validUntil ? Math.max(0, Math.ceil((item.validUntil - clockNow) / 1000)) : 0; return <div className="trade signalTrade" key={item.id}><span><b>{item.symbol}</b><small>CANDLE {shortTime(item.candleTime)} · DETECTADO {shortTime(item.createdAt)}</small></span><span className={item.status === 'ACERTO' ? 'green' : item.status === 'ERRO' || item.status === 'CANCELADA' ? 'red' : 'green'}>{item.status === 'PENDENTE' ? <>SINAL DETECTADO · AGUARDAR<small>{secondsLeft > 0 ? 'EXPIRA EM ' + Math.floor(secondsLeft / 60) + ':' + String(secondsLeft % 60).padStart(2, '0') : 'EXPIRANDO…'}</small></> : item.status === 'CANCELADA' ? 'ENTRADA CANCELADA' : item.status}</span></div>; })}
+          signalHistory.slice(0, 30).map(item => { const secondsLeft = item.status === 'PENDENTE' && item.validUntil ? Math.max(0, Math.ceil((item.validUntil - clockNow) / 1000)) : 0; return <div className="trade signalTrade" key={item.id}><span><b>{item.symbol}</b><small>CANDLE {shortTime(item.candleTime)} · DETECTADO {shortTime(item.createdAt)}</small></span><span className={item.status === 'ACERTO' ? 'green' : item.status === 'ERRO' || item.status === 'CANCELADA' ? 'red' : 'green'}>{item.status === 'PENDENTE' ? <>{'AGUARDAR CONFIRMAÇÃO'}<small>{item.scheduledFor ? 'JANELA ' + shortTime(item.scheduledFor) + '–' + shortTime(item.validUntil) : 'AGUARDANDO NOVO CICLO'} · {secondsLeft > 0 ? 'EXPIRA EM ' + Math.floor(secondsLeft / 60) + ':' + String(secondsLeft % 60).padStart(2, '0') : 'EXPIRANDO…'}</small></> : item.status === 'CANCELADA' ? 'ENTRADA CANCELADA' : item.status}</span></div>; })}
         <button className="clear historyClear" onClick={() => { if (window.confirm('Apagar todo o histórico local de sinais?')) setSignalHistory([]); }}>Apagar histórico</button>
         <p className="methodNote">A avaliação compara o fechamento do candle seguinte com o preço do sinal. É apenas um teste direcional de 1 candle; não reproduz payout, spread, atraso, regras ou execução da Hezilex e não representa resultado financeiro real. Os alertas ficam bloqueados para cada moeda até ela acumular pelo menos {MIN_TESTS_FOR_ALERT} sinais avaliados (acertos ou erros). A taxa por moeda é histórica e não prevê o próximo resultado.</p>
       </section>
