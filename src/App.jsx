@@ -1,15 +1,15 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid
 } from 'recharts';
 import {
-  Activity, BrainCircuit, ShieldCheck, Wallet, History,
-  ScanLine, TrendingUp, TrendingDown, Radio, RefreshCw, AlertTriangle
+  Activity, BrainCircuit, ShieldCheck, Wallet, History, ScanLine,
+  TrendingUp, TrendingDown, Radio, RefreshCw, AlertTriangle, Bell,
+  BellOff, CheckCircle2, Clock3, CandlestickChart
 } from 'lucide-react';
 
 const SYMBOLS = { LTC: 'LTCUSDT', BTC: 'BTCUSDT', ETH: 'ETHUSDT' };
 const INTERVALS = ['1m', '5m', '15m'];
-
 const money = value => Number(value).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 4 });
 const shortTime = value => new Date(value).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
 
@@ -21,7 +21,8 @@ function ema(values, period) {
   result[period - 1] = current;
   for (let i = period; i < values.length; i++) {
     current = values[i] * alpha + current * (1 - alpha);
-    result[i] = current;
+    result[i] = values[i] * alpha + current * (1 - alpha);
+    current = result[i];
   }
   return result;
 }
@@ -31,7 +32,8 @@ function calculateRSI(values, period = 14) {
   let gains = 0, losses = 0;
   for (let i = 1; i <= period; i++) {
     const change = values[i] - values[i - 1];
-    if (change > 0) gains += change; else losses -= change;
+    gains += Math.max(change, 0);
+    losses += Math.max(-change, 0);
   }
   let avgGain = gains / period, avgLoss = losses / period;
   for (let i = period + 1; i < values.length; i++) {
@@ -44,31 +46,83 @@ function calculateRSI(values, period = 14) {
 }
 
 function analyze(candles) {
+  const empty = {
+    signal: 'AGUARDANDO DADOS', direction: 'wait', score: 0, rsi: null,
+    fast: null, slow: null, macd: null, histogram: null, pattern: '—',
+    reason: 'Aguardando candles fechados suficientes para validar a leitura.',
+    checks: [], candleTime: null
+  };
+  if (candles.length < 50) return empty;
+
   const closes = candles.map(c => c.close);
-  if (closes.length < 35) return { signal: 'AGUARDANDO DADOS', direction: 'wait', score: 0, rsi: null, fast: null, slow: null, macd: null, macdSignal: null, reason: 'Aguardando candles suficientes para calcular os indicadores.' };
-  const fast = ema(closes, 9);
-  const slow = ema(closes, 21);
+  const fastSeries = ema(closes, 9);
+  const slowSeries = ema(closes, 21);
   const e12 = ema(closes, 12);
   const e26 = ema(closes, 26);
   const macdLine = closes.map((_, i) => e12[i] != null && e26[i] != null ? e12[i] - e26[i] : null);
   const validMacd = macdLine.filter(v => v != null);
-  const macdSignalSeries = ema(validMacd, 9);
+  const signalSeries = ema(validMacd, 9);
   const macd = validMacd[validMacd.length - 1];
-  const macdSignal = macdSignalSeries[macdSignalSeries.length - 1];
-  const lastFast = fast[fast.length - 1];
-  const lastSlow = slow[slow.length - 1];
+  const macdSignal = signalSeries[signalSeries.length - 1];
+  const previousMacd = validMacd[validMacd.length - 2];
+  const previousSignal = signalSeries[signalSeries.length - 2];
+  const histogram = macd - macdSignal;
+  const previousHistogram = previousMacd - previousSignal;
+  const fast = fastSeries[fastSeries.length - 1];
+  const slow = slowSeries[slowSeries.length - 1];
+  const previousSlow = slowSeries[slowSeries.length - 2];
   const rsi = calculateRSI(closes);
-  const bullish = lastFast > lastSlow && macd > macdSignal && rsi >= 50 && rsi < 68;
-  const bearish = lastFast < lastSlow && macd < macdSignal && rsi <= 50 && rsi > 32;
-  const score = bullish
-    ? Math.round([lastFast > lastSlow, macd > macdSignal, rsi >= 50 && rsi < 68].filter(Boolean).length / 3 * 100)
-    : bearish
-      ? Math.round([lastFast < lastSlow, macd < macdSignal, rsi <= 50 && rsi > 32].filter(Boolean).length / 3 * 100)
-      : Math.round([lastFast !== lastSlow, macd !== macdSignal, rsi > 30 && rsi < 70].filter(Boolean).length / 3 * 100);
-
-  if (bullish) return { signal: 'COMPRA POTENCIAL', direction: 'up', score, rsi, fast: lastFast, slow: lastSlow, macd, macdSignal, reason: 'Média rápida acima da lenta, MACD positivo em relação à linha de sinal e RSI em faixa de força compradora.' };
-  if (bearish) return { signal: 'VENDA POTENCIAL', direction: 'down', score, rsi, fast: lastFast, slow: lastSlow, macd, macdSignal, reason: 'Média rápida abaixo da lenta, MACD abaixo da linha de sinal e RSI em faixa de força vendedora.' };
-  return { signal: 'AGUARDAR', direction: 'wait', score, rsi, fast: lastFast, slow: lastSlow, macd, macdSignal, reason: 'Os indicadores não apresentam alinhamento suficiente. Evite forçar uma entrada.' };
+  const last = candles[candles.length - 1];
+  const previous = candles[candles.length - 2];
+  const body = Math.abs(last.close - last.open);
+  const range = Math.max(last.high - last.low, Number.EPSILON);
+  const bodyRatio = body / range;
+  const bullishCandle = last.close > last.open && bodyRatio >= 0.45;
+  const bearishCandle = last.close < last.open && bodyRatio >= 0.45;
+  const bullishEngulfing = last.close > last.open && previous.close < previous.open &&
+    last.open <= previous.close && last.close >= previous.open;
+  const bearishEngulfing = last.close < last.open && previous.close > previous.open &&
+    last.open >= previous.close && last.close <= previous.open;
+  const bullishBreakout = last.close > previous.high;
+  const bearishBreakout = last.close < previous.low;
+  const bullPattern = bullishEngulfing || (bullishCandle && bullishBreakout);
+  const bearPattern = bearishEngulfing || (bearishCandle && bearishBreakout);
+  const spreadPct = Math.abs(fast - slow) / last.close * 100;
+  const notSideways = spreadPct >= 0.035;
+  const trendUp = fast > slow && slow > previousSlow;
+  const trendDown = fast < slow && slow < previousSlow;
+  const macdUp = histogram > 0 && histogram > previousHistogram;
+  const macdDown = histogram < 0 && histogram < previousHistogram;
+  const rsiUp = rsi >= 52 && rsi <= 68;
+  const rsiDown = rsi >= 32 && rsi <= 48;
+  const bullish = notSideways && trendUp && macdUp && rsiUp && bullPattern;
+  const bearish = notSideways && trendDown && macdDown && rsiDown && bearPattern;
+  const checks = [
+    { label: 'Tendência EMA 9/21', up: trendUp, down: trendDown },
+    { label: 'Força do MACD', up: macdUp, down: macdDown },
+    { label: 'RSI em faixa adequada', up: rsiUp, down: rsiDown },
+    { label: 'Candle de confirmação', up: bullPattern, down: bearPattern },
+    { label: 'Mercado sem lateralização', up: notSideways, down: notSideways }
+  ];
+  const score = bullish ? 100 : bearish ? 100 : Math.round(
+    Math.max(checks.filter(c => c.up).length, checks.filter(c => c.down).length) / checks.length * 100
+  );
+  const pattern = bullishEngulfing ? 'Engolfo comprador' :
+    bearishEngulfing ? 'Engolfo vendedor' :
+    bullishBreakout ? 'Rompimento da máxima anterior' :
+    bearishBreakout ? 'Rompimento da mínima anterior' : 'Sem confirmação';
+  let reason = 'Sem confirmação completa. Aguarde o fechamento de novos candles; não force uma entrada.';
+  if (!notSideways) reason = 'Mercado possivelmente lateral: as médias estão próximas. O STARK prefere aguardar.';
+  else if (bullish) reason = 'Tendência de alta, MACD ganhando força, RSI em faixa moderada e candle comprador confirmado no fechamento.';
+  else if (bearish) reason = 'Tendência de baixa, MACD ganhando força vendedora, RSI em faixa moderada e candle vendedor confirmado no fechamento.';
+  else if ((trendUp || trendDown) && !(bullPattern || bearPattern)) reason = 'Há direção nas médias, mas ainda falta confirmação do candle. Aguarde o próximo fechamento.';
+  else if ((rsi > 68 || rsi < 32)) reason = 'RSI em região esticada. Evite perseguir o movimento; espere uma nova configuração.';
+  return {
+    signal: bullish ? 'COMPRA POTENCIAL' : bearish ? 'VENDA POTENCIAL' : 'AGUARDAR',
+    direction: bullish ? 'up' : bearish ? 'down' : 'wait',
+    score, rsi, fast, slow, macd, histogram, pattern, reason, checks,
+    candleTime: last.time
+  };
 }
 
 export default function App() {
@@ -78,9 +132,13 @@ export default function App() {
   const [asset, setAsset] = useState('LTC');
   const [interval, setInterval] = useState('1m');
   const [candles, setCandles] = useState([]);
+  const [closedCandles, setClosedCandles] = useState([]);
   const [connection, setConnection] = useState('connecting');
   const [lastUpdate, setLastUpdate] = useState(null);
   const [feedError, setFeedError] = useState('');
+  const [alertsEnabled, setAlertsEnabled] = useState(false);
+  const [alertMessage, setAlertMessage] = useState('Alertas desativados');
+  const lastAlertRef = useRef(null);
 
   useEffect(() => {
     let active = true;
@@ -92,15 +150,17 @@ export default function App() {
       try {
         setConnection('connecting');
         setFeedError('');
-        const response = await fetch(`https://data-api.binance.vision/api/v3/klines?symbol=${SYMBOLS[asset]}&interval=${interval}&limit=100`);
-        if (!response.ok) throw new Error(`Fonte respondeu HTTP ${response.status}`);
+        const response = await fetch(\`https://data-api.binance.vision/api/v3/klines?symbol=\${SYMBOLS[asset]}&interval=\${interval}&limit=120\`);
+        if (!response.ok) throw new Error(\`Fonte respondeu HTTP \${response.status}\`);
         const rows = await response.json();
         if (!active) return;
-        setCandles(rows.map(row => ({
+        const parsed = rows.map(row => ({
           time: row[0], label: shortTime(row[0]), open: Number(row[1]),
           high: Number(row[2]), low: Number(row[3]), close: Number(row[4]),
-          volume: Number(row[5])
-        })));
+          volume: Number(row[5]), closed: Number(row[6]) < Date.now()
+        }));
+        setCandles(parsed);
+        setClosedCandles(parsed.filter(c => c.closed));
         setLastUpdate(new Date());
         connect();
       } catch (error) {
@@ -113,7 +173,7 @@ export default function App() {
     function connect() {
       if (!active) return;
       try {
-        socket = new WebSocket(`wss://data-stream.binance.vision/ws/${symbol}@kline_${interval}`);
+        socket = new WebSocket(\`wss://data-stream.binance.vision/ws/\${symbol}@kline_\${interval}\`);
         socket.onopen = () => { if (active) { setConnection('live'); setFeedError(''); } };
         socket.onmessage = event => {
           if (!active) return;
@@ -124,15 +184,24 @@ export default function App() {
             const candle = {
               time: k.t, label: shortTime(k.t), open: Number(k.o),
               high: Number(k.h), low: Number(k.l), close: Number(k.c),
-              volume: Number(k.v)
+              volume: Number(k.v), closed: Boolean(k.x)
             };
             setCandles(previous => {
               const next = [...previous];
               const index = next.findIndex(item => item.time === candle.time);
               if (index >= 0) next[index] = candle;
               else next.push(candle);
-              return next.slice(-100);
+              return next.slice(-120);
             });
+            if (candle.closed) {
+              setClosedCandles(previous => {
+                const next = [...previous];
+                const index = next.findIndex(item => item.time === candle.time);
+                if (index >= 0) next[index] = candle;
+                else next.push(candle);
+                return next.slice(-120);
+              });
+            }
             setLastUpdate(new Date());
           } catch {}
         };
@@ -158,16 +227,41 @@ export default function App() {
 
   const pnl = trades.reduce((sum, trade) => sum + trade.pnl, 0);
   const wins = trades.filter(trade => trade.pnl > 0).length;
-  const analysis = useMemo(() => analyze(candles), [candles]);
+  const analysis = useMemo(() => analyze(closedCandles), [closedCandles]);
   const chartData = candles.map(c => ({ t: c.label, price: c.close }));
   const riskPercent = capital > 0 ? (stake / capital) * 100 : 0;
   const live = connection === 'live';
   const currentPrice = candles.length ? candles[candles.length - 1].close : null;
 
+  useEffect(() => {
+    if (!alertsEnabled || analysis.direction === 'wait' || !analysis.candleTime) return;
+    const key = \`\${asset}-\${interval}-\${analysis.candleTime}-\${analysis.direction}\`;
+    if (lastAlertRef.current === key) return;
+    lastAlertRef.current = key;
+    const message = \`\${asset}/USDT · \${analysis.signal} · candle fechado\`;
+    setAlertMessage(message);
+    if ('Notification' in window && Notification.permission === 'granted') {
+      new Notification('STARK TRADE AI', { body: message });
+    }
+  }, [alertsEnabled, analysis, asset, interval]);
+
+  async function toggleAlerts() {
+    if (alertsEnabled) {
+      setAlertsEnabled(false);
+      setAlertMessage('Alertas desativados');
+      return;
+    }
+    if ('Notification' in window && Notification.permission === 'default') {
+      try { await Notification.requestPermission(); } catch {}
+    }
+    setAlertsEnabled(true);
+    setAlertMessage(Notification.permission === 'granted' ? 'Notificações permitidas' : 'Alertas ativos dentro do painel');
+  }
+
   function addTrade(result) {
     const pnlValue = result === 'win' ? stake * 0.8 : -stake;
     setTrades(previous => [{
-      id: `${Date.now()}-${Math.random()}`, result, pnl: pnlValue,
+      id: \`\${Date.now()}-\${Math.random()}\`, result, pnl: pnlValue,
       time: new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
     }, ...previous]);
   }
@@ -179,14 +273,14 @@ export default function App() {
           <div className="logo">S</div>
           <div><b>STARK <span>TRADE AI</span></b><small>CENTRAL DE ANÁLISE</small></div>
         </div>
-        <div className={`status ${live ? 'connected' : 'disconnected'}`}><i /> {live ? 'DADOS AO VIVO' : connection === 'connecting' || connection === 'reconnecting' ? 'CONECTANDO' : 'SEM CONEXÃO'}</div>
+        <div className={\`status \${live ? 'connected' : 'disconnected'}\`}><i /> {live ? 'DADOS AO VIVO' : connection === 'connecting' || connection === 'reconnecting' ? 'CONECTANDO' : 'SEM CONEXÃO'}</div>
       </header>
 
       <section className="hero">
         <div>
           <p className="eyebrow">INTELIGÊNCIA DE MERCADO</p>
           <h1>Seu capital.<br /><em>Sua estratégia.</em></h1>
-          <p className="sub">Análise técnica automática com dados públicos de mercado.</p>
+          <p className="sub">Análise técnica com confirmação por candle fechado.</p>
         </div>
         <div className="heroIcon"><BrainCircuit size={48} /><small>STARK AI</small></div>
       </section>
@@ -200,7 +294,7 @@ export default function App() {
 
       <section className="panel chartPanel">
         <div className="panelHead">
-          <div><small className="eyebrow">COTAÇÃO PÚBLICA · BINANCE</small><h2>{asset}/USDT <span className="muted">{currentPrice == null ? '· carregando' : `· $${money(currentPrice)}`}</span></h2></div>
+          <div><small className="eyebrow">COTAÇÃO PÚBLICA · BINANCE</small><h2>{asset}/USDT <span className="muted">{currentPrice == null ? '· carregando' : \`· $\${money(currentPrice)}\`}</span></h2></div>
           <div className="marketSelectors">
             <select aria-label="Ativo" value={asset} onChange={event => setAsset(event.target.value)}>
               <option value="LTC">LTC</option><option value="BTC">BTC</option><option value="ETH">ETH</option>
@@ -224,23 +318,32 @@ export default function App() {
           </ResponsiveContainer> : <div className="chartLoading"><RefreshCw size={18}/> Buscando candles públicos...</div>}
         </div>
         {feedError && <p className="feedError"><AlertTriangle size={14}/>{feedError}</p>}
-        <p className="disclaimer">Dados públicos da Binance Spot. Podem divergir da cotação e do gráfico da Hezilex. Não são sinais garantidos nem recomendação de operação.</p>
+        <p className="disclaimer">Dados públicos da Binance Spot. Podem divergir da cotação e do gráfico da Hezilex. O candle em formação aparece no gráfico, mas não entra na confirmação do sinal.</p>
       </section>
 
       <section className="panel ai">
-        <div className="aiTitle"><BrainCircuit /><div><h2>STARK AI ANALYST</h2><small>ANÁLISE TÉCNICA AUTOMÁTICA</small></div><span className={`pill ${analysis.direction}`}>{analysis.direction === 'up' ? 'ALTA' : analysis.direction === 'down' ? 'BAIXA' : 'NEUTRO'}</span></div>
-        <div className={`analysis signalBox ${analysis.direction}`}>
+        <div className="aiTitle"><BrainCircuit /><div><h2>STARK AI ANALYST</h2><small>CONFIRMAÇÃO TÉCNICA AUTOMÁTICA</small></div><span className={\`pill \${analysis.direction}\`}>{analysis.direction === 'up' ? 'ALTA' : analysis.direction === 'down' ? 'BAIXA' : 'AGUARDAR'}</span></div>
+        <div className={\`analysis signalBox \${analysis.direction}\`}>
           <div className="signal">{analysis.signal}</div>
           <p>{analysis.reason}</p>
-          <div className="score"><span>Alinhamento dos indicadores</span><b>{analysis.score}%</b></div>
-          <div className="scoreBar"><i style={{ width: `${analysis.score}%` }} /></div>
+          <div className="score"><span>Critérios alinhados (não é probabilidade)</span><b>{analysis.score}%</b></div>
+          <div className="scoreBar"><i style={{ width: \`\${analysis.score}%\` }} /></div>
         </div>
         <div className="checks">
           <span><ScanLine /> EMA 9 / EMA 21 <b>{analysis.fast && analysis.slow ? (analysis.fast > analysis.slow ? 'ALTA' : 'BAIXA') : '—'}</b></span>
           <span><Activity /> RSI (14) <b>{analysis.rsi == null ? '—' : analysis.rsi.toFixed(1)}</b></span>
-          <span><TrendingUp /> MACD (12, 26, 9) <b>{analysis.macd == null ? '—' : analysis.macd > analysis.macdSignal ? 'POSITIVO' : 'NEGATIVO'}</b></span>
+          <span><TrendingUp /> MACD (12, 26, 9) <b>{analysis.histogram == null ? '—' : analysis.histogram > 0 ? 'POSITIVO' : 'NEGATIVO'}</b></span>
+          <span><CandlestickChart /> Candle fechado <b>{analysis.pattern}</b></span>
         </div>
-        <p className="methodNote">O percentual indica apenas quantos critérios desta regra simples estão alinhados. Não é probabilidade de acerto e não foi validado como estratégia lucrativa.</p>
+        <div className="confirmationList">
+          <b>CONFIRMAÇÕES</b>
+          {analysis.checks.map(item => <div key={item.label}><span>{item.label}</span><strong className={item.up ? 'green' : item.down ? 'red' : ''}>{item.up ? 'ALTA' : item.down ? 'BAIXA' : 'PENDENTE'}</strong></div>)}
+        </div>
+        <div className="alertControls">
+          <div><Bell size={18}/><span><b>Alertas de sinal</b><small>{alertMessage}</small></span></div>
+          <button className={alertsEnabled ? 'alertOn' : 'alertOff'} onClick={toggleAlerts}>{alertsEnabled ? <Bell size={15}/> : <BellOff size={15}/>} {alertsEnabled ? 'Desativar' : 'Ativar alertas'}</button>
+        </div>
+        <p className="methodNote">O STARK só analisa candles encerrados. O sinal exige tendência, MACD, RSI, candle de confirmação e filtro contra lateralização. É uma regra experimental, não validada como estratégia lucrativa. Alertas não executam operações.</p>
       </section>
 
       <section className="panel controls">
