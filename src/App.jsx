@@ -168,8 +168,7 @@ export default function App() {
   const [alertsEnabled, setAlertsEnabled] = useState(false);
   const [alertMessage, setAlertMessage] = useState('Alertas desativados');
   const [signalHistory, setSignalHistory] = useState(() => safeRead('stark-signal-history', []));
-  const lastAlertRef = useRef(null);
-  const lastHistoryRef = useRef(new Set());
+  const alertedSignalsRef = useRef(new Set());
 
   useEffect(() => { localStorage.setItem('stark-signal-history', JSON.stringify(signalHistory.slice(0, 500))); }, [signalHistory]);
   useEffect(() => { localStorage.setItem('stark-sim-trades', JSON.stringify(trades)); }, [trades]);
@@ -240,7 +239,7 @@ export default function App() {
       if (!active) return;
       setScanResults(previous => {
         const next = { ...previous };
-        results.forEach(item => { next[item.symbol] = item; });
+        results.forEach(item => { const { candles, ...display } = item; next[item.symbol] = display; });
         return next;
       });
       setSignalHistory(previous => {
@@ -366,19 +365,20 @@ export default function App() {
 
   useEffect(() => {
     if (!alertsEnabled) return;
-    const candidates = Object.values(scanResults).filter(item => item.analysis && item.analysis.direction !== 'wait' && item.analysis.candleTime);
-    const fresh = candidates.find(item => {
+    const candidates = Object.values(scanResults).filter(item =>
+      item.analysis && item.analysis.direction !== 'wait' && item.analysis.candleTime &&
+      Date.now() - item.scannedAt < 6000
+    );
+    candidates.forEach(item => {
       const key = item.symbol + '-' + interval + '-' + item.analysis.candleTime + '-' + item.analysis.direction;
-      return lastAlertRef.current !== key;
+      if (alertedSignalsRef.current.has(key)) return;
+      alertedSignalsRef.current.add(key);
+      const message = item.symbol + ' · ' + item.analysis.signal + ' · candle fechado';
+      setAlertMessage(message);
+      if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted') {
+        new Notification('STARK TRADE AI', { body: message });
+      }
     });
-    if (!fresh) return;
-    const key = fresh.symbol + '-' + interval + '-' + fresh.analysis.candleTime + '-' + fresh.analysis.direction;
-    lastAlertRef.current = key;
-    const message = fresh.symbol + ' · ' + fresh.analysis.signal + ' · candle fechado';
-    setAlertMessage(message);
-    if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted') {
-      new Notification('STARK TRADE AI', { body: message });
-    }
   }, [alertsEnabled, scanResults, interval]);
 
   async function toggleAlerts() {
