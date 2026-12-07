@@ -1,14 +1,23 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Bot, Play, Pause, ShieldCheck, TrendingUp, TrendingDown, Clock3 } from 'lucide-react';
+import { Bot, Play, Pause, ShieldCheck, Clock3 } from 'lucide-react';
 
 const KEY = 'stark-paper-engine-v1';
 const START_CAPITAL = 50;
 const POSITION_SIZE = 10;
 const STOP_PCT = 1.2;
 const TARGET_PCT = 2;
+const MAX_OPEN_TRADES = 2;
+const MAX_EXPOSURE = 20;
+const MAX_DAILY_LOSS = 1;
+const COOLDOWN_MS = 15 * 60 * 1000;
+const MAX_SIGNAL_AGE_MS = 2 * 60 * 1000;
 const money = value => Number(value || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 4 });
 const read = () => {
   try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch { return {}; }
+};
+const localDayStart = () => {
+  const now = new Date();
+  return new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
 };
 
 export default function PaperTrading({ scanResults }) {
@@ -19,8 +28,19 @@ export default function PaperTrading({ scanResults }) {
   const [lastSignals, setLastSignals] = useState(initial.current.lastSignals || []);
   const [updatedAt, setUpdatedAt] = useState(null);
 
+  const dailyRealized = useMemo(() => {
+    const start = localDayStart();
+    return history
+      .filter(trade => Number(trade.closedAt || 0) >= start)
+      .reduce((sum, trade) => sum + Number(trade.pnl || 0), 0);
+  }, [history]);
+  const dailyLimitReached = dailyRealized <= -MAX_DAILY_LOSS;
+  const exposure = useMemo(() => openTrades.reduce((sum, trade) => sum + Number(trade.notional || 0), 0), [openTrades]);
+
   useEffect(() => {
-    localStorage.setItem(KEY, JSON.stringify({ enabled, openTrades, history: history.slice(0, 200), lastSignals: lastSignals.slice(-500) }));
+    localStorage.setItem(KEY, JSON.stringify({
+      enabled, openTrades, history: history.slice(0, 200), lastSignals: lastSignals.slice(-500)
+    }));
   }, [enabled, openTrades, history, lastSignals]);
 
   useEffect(() => {
@@ -31,42 +51,78 @@ export default function PaperTrading({ scanResults }) {
     let nextHistory = [...history];
     const seen = new Set(lastSignals);
     let changed = false;
+    const now = Date.now();
+    const todayStart = localDayStart();
+
+    // Atualiza posições e encerra somente quando o preço observado toca stop ou alvo.
     for (const item of items) {
       if (!item || item.error || !item.symbol || !Number.isFinite(Number(item.lastPrice)) || Number(item.lastPrice) <= 0) continue;
       const price = Number(item.lastPrice);
-      const stillOpen = nextOpen.filter(t => t.symbol === item.symbol);
-      nextOpen = nextOpen.map(t => {
-        if (t.symbol !== item.symbol) return t;
-        const move = t.direction === 'up' ? (price - t.entryPrice) / t.entryPrice : (t.entryPrice - price) / t.entryPrice;
-        const pnl = t.notional * move;
+      nextOpen = nextOpen.map(trade => {
+        if (trade.symbol !== item.symbol) return trade;
+        const move = trade.direction === 'up'
+          ? (price - trade.entryPrice) / trade.entryPrice
+          : (trade.entryPrice - price) / trade.entryPrice;
+        const pnl = trade.notional * move;
         const hitStop = move <= -(STOP_PCT / 100);
         const hitTarget = move >= TARGET_PCT / 100;
-        if (!hitStop && !hitTarget) return { ...t, lastPrice: price, unrealized: pnl };
+        if (!hitStop && !hitTarget) return { ...trade, lastPrice: price, unrealized: pnl };
         changed = true;
-        const exitPrice = price;
-        nextHistory.unshift({ ...t, exitPrice, pnl, result: hitTarget ? 'TAKE PROFIT' : 'STOP LOSS', closedAt: Date.now() });
+        nextHistory.unshift({
+          ...trade, exitPrice: price, pnl,
+          result: hitTarget ? 'TAKE PROFIT' : 'STOP LOSS',
+          closedAt: now
+        });
         return null;
       }).filter(Boolean);
-      if (item.analysis?.direction === 'wait' || !item.analysis?.candleTime) continue;
-      const signalKey = item.symbol + '-' + item.analysis.candleTime + '-' + item.analysis.direction;
-      if (seen.has(signalKey)) continue;
-      seen.add(signalKey);
-      const hasPosition = nextOpen.some(t => t.symbol === item.symbol);
-      if (!hasPosition && nextOpen.length < 3 && nextOpen.reduce((sum, t) => sum + t.notional, 0) + POSITION_SIZE <= START_CAPITAL) {
-        const direction = item.analysis.direction;
+    }
+
+    const realizedToday = nextHistory
+      .filter(trade => Number(trade.closedAt || 0) >= todayStart)
+      .reduce((sum, trade) => sum + Number(trade.pnl || 0), 0);
+    const lossLimitReached = realizedToday <= -MAX_DAILY_LOSS;
+
+    // Novas entradas exigem sinal completo, dados recentes, limite de exposição e cooldown.
+    if (!lossLimitReached) {
+      for (const item of items) {
+        if (!item || item.error || !item.symbol || !item.analysis) continue;
+        if (!Number.isFinite(Number(item.lastPrice)) || Number(item.lastPrice) <= 0) continue;
+        if (!item.scannedAt || now - Number(item.scannedAt) > MAX_SIGNAL_AGE_MS) continue;
+
+        const analysis = item.analysis;
+        if (!['up', 'down'].includes(analysis.direction) || analysis.score !== 100 || !analysis.candleTime) continue;
+
+        const signalKey = item.symbol + '-' + analysis.candleTime + '-' + analysis.direction;
+        if (seen.has(signalKey)) continue;
+        seen.add(signalKey);
+
+        if (nextOpen.some(trade => trade.symbol === item.symbol)) continue;
+        const recentClose = nextHistory.find(trade =>
+          trade.symbol === item.symbol && Number(trade.closedAt || 0) > now - COOLDOWN_MS
+        );
+        if (recentClose) continue;
+        if (nextOpen.length >= MAX_OPEN_TRADES) continue;
+        const currentExposure = nextOpen.reduce((sum, trade) => sum + Number(trade.notional || 0), 0);
+        if (currentExposure + POSITION_SIZE > MAX_EXPOSURE) continue;
+        if (currentExposure + POSITION_SIZE > START_CAPITAL) continue;
+
+        const entryPrice = Number(analysis.entryPrice || item.lastPrice);
+        if (!Number.isFinite(entryPrice) || entryPrice <= 0) continue;
         nextOpen.unshift({
-          id: signalKey, symbol: item.symbol, direction,
-          entryPrice: Number(item.analysis.entryPrice || price),
-          lastPrice: price, notional: POSITION_SIZE, unrealized: 0,
-          openedAt: Date.now(), stopPct: STOP_PCT, targetPct: TARGET_PCT
+          id: signalKey, symbol: item.symbol, direction: analysis.direction,
+          entryPrice, lastPrice: Number(item.lastPrice),
+          notional: POSITION_SIZE, unrealized: 0,
+          openedAt: now, stopPct: STOP_PCT, targetPct: TARGET_PCT,
+          signalScore: analysis.score
         });
         changed = true;
       }
     }
+
     if (changed) {
       setOpenTrades(nextOpen);
       setHistory(nextHistory.slice(0, 200));
-      setUpdatedAt(Date.now());
+      setUpdatedAt(now);
     }
     setLastSignals([...seen].slice(-500));
   }, [scanResults, enabled]);
@@ -74,12 +130,15 @@ export default function PaperTrading({ scanResults }) {
   const realized = useMemo(() => history.reduce((sum, trade) => sum + Number(trade.pnl || 0), 0), [history]);
   const floating = useMemo(() => openTrades.reduce((sum, trade) => sum + Number(trade.unrealized || 0), 0), [openTrades]);
   const equity = START_CAPITAL + realized + floating;
-  const wins = history.filter(t => t.pnl > 0).length;
+  const wins = history.filter(trade => Number(trade.pnl || 0) > 0).length;
+  const riskBlocked = enabled && dailyLimitReached;
 
   return <section className="panel paperPanel">
     <div className="panelHead">
       <div><small className="eyebrow">EXECUÇÃO VIRTUAL · DADOS OKX</small><h2><Bot size={18}/> STARK PAPER TRADING</h2></div>
-      <span className={'pill ' + (enabled ? 'up' : 'wait')}>{enabled ? 'AUTOMÁTICO' : 'PAUSADO'}</span>
+      <span className={'pill ' + (riskBlocked ? 'wait' : enabled ? 'up' : 'wait')}>
+        {riskBlocked ? 'LIMITE DIÁRIO' : enabled ? 'AUTOMÁTICO' : 'PAUSADO'}
+      </span>
     </div>
     <p className="paperIntro">O motor simula posições LONG e SHORT a partir de sinais confirmados pelo scanner. Nenhuma ordem é enviada à corretora.</p>
     <div className="paperStats">
@@ -88,20 +147,27 @@ export default function PaperTrading({ scanResults }) {
       <div><small>RESULTADO REALIZADO</small><b className={realized >= 0 ? 'green' : 'red'}>{realized >= 0 ? '+' : ''}R$ {money(realized)}</b></div>
       <div><small>OPERAÇÕES ENCERRADAS</small><b>{history.length} · {wins} ganhos</b></div>
     </div>
-    <div className="paperRules"><span>Posição: R$ {money(POSITION_SIZE)}</span><span>Stop: {STOP_PCT}%</span><span>Alvo: {TARGET_PCT}%</span><span>Máx. 3 simultâneas</span></div>
+    <div className="paperRules">
+      <span>Posição: R$ {money(POSITION_SIZE)}</span>
+      <span>Stop: {STOP_PCT}%</span>
+      <span>Alvo: {TARGET_PCT}%</span>
+      <span>Máx. {MAX_OPEN_TRADES} simultâneas</span>
+      <span>Limite diário: -R$ {money(MAX_DAILY_LOSS)}</span>
+    </div>
+    {riskBlocked && <p className="riskWarning">Limite de perda diária atingido. Novas entradas estão bloqueadas até o próximo dia; posições abertas continuam sendo monitoradas.</p>}
     <button className={enabled ? 'paperPause' : 'paperStart'} onClick={() => setEnabled(value => !value)}>
       {enabled ? <><Pause size={15}/> Pausar operações automáticas</> : <><Play size={15}/> Iniciar operações automáticas</>}
     </button>
-    <div className="paperSubhead"><b><ShieldCheck size={15}/> POSIÇÕES ABERTAS ({openTrades.length}/3)</b><span>{updatedAt ? 'Atualizado ' + new Date(updatedAt).toLocaleTimeString('pt-BR', {hour:'2-digit',minute:'2-digit',second:'2-digit'}) : 'Aguardando scanner'}</span></div>
-    {openTrades.length === 0 ? <p className="empty">Nenhuma posição aberta. O STARK aguardará um sinal confirmado do scanner.</p> : openTrades.map(t => <div className="paperTrade" key={t.id}>
-      <div><b>{t.symbol}</b><small>{t.direction === 'up' ? 'LONG · COMPRA' : 'SHORT · VENDA'} · R$ {money(t.notional)}</small></div>
-      <div><b className={(t.unrealized || 0) >= 0 ? 'green' : 'red'}>{(t.unrealized || 0) >= 0 ? '+' : ''}R$ {money(t.unrealized)}</b><small>Entrada {money(t.entryPrice)}</small></div>
+    <div className="paperSubhead"><b><ShieldCheck size={15}/> POSIÇÕES ABERTAS ({openTrades.length}/{MAX_OPEN_TRADES})</b><span>{updatedAt ? 'Atualizado ' + new Date(updatedAt).toLocaleTimeString('pt-BR', {hour:'2-digit',minute:'2-digit',second:'2-digit'}) : 'Aguardando scanner'}</span></div>
+    {openTrades.length === 0 ? <p className="empty">Nenhuma posição aberta. O STARK aguardará sinal completo, dados recentes e espaço nos limites de risco.</p> : openTrades.map(trade => <div className="paperTrade" key={trade.id}>
+      <div><b>{trade.symbol}</b><small>{trade.direction === 'up' ? 'LONG · COMPRA' : 'SHORT · VENDA'} · R$ {money(trade.notional)}</small></div>
+      <div><b className={(trade.unrealized || 0) >= 0 ? 'green' : 'red'}>{(trade.unrealized || 0) >= 0 ? '+' : ''}R$ {money(trade.unrealized)}</b><small>Entrada {money(trade.entryPrice)}</small></div>
     </div>)}
     <div className="paperSubhead"><b><Clock3 size={15}/> HISTÓRICO AUTOMÁTICO</b><span>{history.length} registros</span></div>
-    {history.length === 0 ? <p className="empty">As operações encerradas por stop ou alvo aparecerão aqui.</p> : history.slice(0, 12).map(t => <div className="paperTrade" key={t.id}>
-      <div><b>{t.symbol}</b><small>{t.direction === 'up' ? 'LONG' : 'SHORT'} · {t.result} · {new Date(t.closedAt).toLocaleString('pt-BR')}</small></div>
-      <b className={t.pnl >= 0 ? 'green' : 'red'}>{t.pnl >= 0 ? '+' : ''}R$ {money(t.pnl)}</b>
+    {history.length === 0 ? <p className="empty">As operações encerradas por stop ou alvo aparecerão aqui.</p> : history.slice(0, 12).map(trade => <div className="paperTrade" key={trade.id}>
+      <div><b>{trade.symbol}</b><small>{trade.direction === 'up' ? 'LONG' : 'SHORT'} · {trade.result} · {new Date(trade.closedAt).toLocaleString('pt-BR')}</small></div>
+      <b className={trade.pnl >= 0 ? 'green' : 'red'}>{trade.pnl >= 0 ? '+' : ''}R$ {money(trade.pnl)}</b>
     </div>)}
-    <p className="methodNote">Simulação simplificada: posições virtuais de R$ 10, stop de 1,2% e alvo de 2%. O scanner atualiza os preços em lotes; portanto, o fechamento é aproximado e pode não capturar o preço exato em que stop/alvo foi tocado. Não inclui taxas, spread ou slippage. Histórico salvo neste navegador e dispositivo.</p>
+    <p className="methodNote">Filtros de entrada: 100% dos critérios técnicos, sinal recente, no máximo 2 posições e cooldown de 15 minutos por moeda após fechamento. Limite de perda realizado por dia: R$ 1,00. Stop de 1,2% e alvo de 2%. O preço é observado em lotes, então o fechamento é aproximado e não inclui taxas, spread ou slippage. Simulação educativa, sem garantia de resultado.</p>
   </section>;
 }
