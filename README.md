@@ -3,12 +3,13 @@
 Painel web responsivo para análise técnica demonstrativa, scanner multimoedas e simulação educativa.
 
 ## Publicação no Render
-Tipo: Static Site
+Tipo: Web Service
+- Runtime: Node
 - Build Command: `yarn install && yarn build` (ou `npm install && npm run build`)
-- Publish Directory: `dist`
+- Start Command: `npm start`
 
 ## Scanner multimoedas
-- Descobre automaticamente os pares Spot USDT ativos publicados pela Binance.
+- Descobre automaticamente os pares Spot USDT ativos publicados pela OKX.
 - Exclui stablecoins como ativo-base e tokens alavancados (UP/DOWN/BULL/BEAR e variantes 2x/3x).
 - Ordena a lista por volume de negociação de 24 horas e percorre todos os pares em lotes para reduzir a pressão sobre a API pública.
 - Permite filtrar compra potencial, venda potencial, aguardar e pesquisar por símbolo.
@@ -23,8 +24,8 @@ Tipo: Static Site
 - Alertas podem usar notificações do navegador quando o sistema e as permissões do dispositivo permitem.
 
 ## Fonte de dados e limitações
-- Os dados são da Binance Spot em USDT, não da Hezilex. Preços, candles, disponibilidade de ativos e horários podem divergir.
-- "Todas as moedas" significa todos os pares elegíveis Spot/USDT retornados pela API pública da Binance no momento da consulta; não significa todas as criptomoedas existentes nem todos os ativos listados na Hezilex.
+- Os dados são da OKX Spot em USDT, não da Hezilex. Preços, candles, disponibilidade de ativos e horários podem divergir.
+- "Todas as moedas" significa todos os pares elegíveis Spot/USDT retornados pela API pública da OKX no momento da consulta; não significa todas as criptomoedas existentes nem todos os ativos listados na Hezilex.
 - A varredura ocorre em lotes; portanto, nem todos os pares são atualizados ao mesmo instante. O tempo de um ciclo depende do número de pares e da resposta da API.
 - O teste de 1 candle não reproduz payout, spread, atraso, regras ou execução da Hezilex e não representa resultado financeiro real.
 - A leitura técnica é experimental, não validada como estratégia lucrativa e não é probabilidade de acerto.
