@@ -359,10 +359,17 @@ export default function App() {
     let active = true;
     let timer;
     async function loadHistory() {
+      // Nunca mantenha candles/preços do ativo anterior enquanto o novo feed carrega ou falha.
+      setCandles([]);
+      setClosedCandles([]);
+      setLastUpdate(null);
+      setConnection('connecting');
+      setFeedError('');
       try {
         let rows;
         if (externalAsset) {
-          const response = await fetch('/api/providers/twelvedata/candles?symbol=' + encodeURIComponent(externalAsset.symbol) + '&interval=' + encodeURIComponent(interval));
+          const params = new URLSearchParams({ symbol: externalAsset.symbol, interval });
+          const response = await fetch('/api/providers/twelvedata/candles?' + params.toString());
           const payload = await response.json();
           if (!response.ok) throw new Error(payload.error || 'Fonte multimercado indisponível.');
           rows = payload.values;
