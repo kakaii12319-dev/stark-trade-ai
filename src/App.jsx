@@ -21,7 +21,9 @@ async function marketFetch(path) {
     const instId = symbol.endsWith('USDT') ? symbol.slice(0, -4) + '-USDT' : symbol;
     const interval = params.get('interval') || '1m';
     const limit = params.get('limit') || '120';
-    url = OKX + '/market/candles?instId=' + encodeURIComponent(instId) + '&bar=' + encodeURIComponent(interval) + '&limit=' + encodeURIComponent(limit);
+    // OKX usa 1m como padrão; omitir bar evita rejeição do parâmetro no candle de 1 minuto.
+    const barParam = interval === '1m' ? '' : '&bar=' + encodeURIComponent(interval);
+    url = OKX + '/market/candles?instId=' + encodeURIComponent(instId) + barParam + '&limit=' + encodeURIComponent(limit);
   } else {
     throw new Error('Consulta de mercado não reconhecida.');
   }
