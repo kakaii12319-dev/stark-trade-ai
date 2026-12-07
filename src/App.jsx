@@ -68,6 +68,7 @@ function intervalMilliseconds(interval) {
   return interval === '5m' ? 300000 : interval === '15m' ? 900000 : 60000;
 }
 const INTERVALS = ['1m', '5m', '15m'];
+const MIN_TESTS_FOR_ALERT = 10;
 const STABLE_BASES = new Set(['USDT','USDC','BUSD','TUSD','FDUSD','DAI','USDP','USDE','UST','EUR','TRY','BRL','GBP','AUD','BIDR','IDRT','NGN','RUB','UAH','ZAR']);
 const LEVERAGED_SUFFIXES = ['UP','DOWN','BULL','BEAR','2L','2S','3L','3S'];
 const money = value => Number(value || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 4 });
@@ -370,6 +371,17 @@ export default function App() {
   const historyWins = signalHistory.filter(x => x.status === 'ACERTO').length;
   const historyLosses = signalHistory.filter(x => x.status === 'ERRO').length;
   const historyDone = historyWins + historyLosses;
+  const perCoinStats = useMemo(() => {
+    const stats = {};
+    signalHistory.forEach(item => {
+      if (item.status !== 'ACERTO' && item.status !== 'ERRO') return;
+      if (!stats[item.symbol]) stats[item.symbol] = { done: 0, wins: 0, losses: 0 };
+      stats[item.symbol].done += 1;
+      if (item.status === 'ACERTO') stats[item.symbol].wins += 1;
+      else stats[item.symbol].losses += 1;
+    });
+    return stats;
+  }, [signalHistory]);
   const filteredResults = useMemo(() => Object.values(scanResults)
     .filter(item => !search || item.symbol.toLowerCase().includes(search.toLowerCase()))
     .filter(item => scannerFilter === 'ALL' || (scannerFilter === 'UP' && item.analysis.direction === 'up') || (scannerFilter === 'DOWN' && item.analysis.direction === 'down') || (scannerFilter === 'WAIT' && item.analysis.direction === 'wait'))
@@ -383,7 +395,8 @@ export default function App() {
     if (!alertsEnabled) return;
     const candidates = Object.values(scanResults).filter(item =>
       item.analysis && item.analysis.direction !== 'wait' && item.analysis.candleTime &&
-      Date.now() - item.scannedAt < 6000
+      Date.now() - item.scannedAt < 6000 &&
+      (perCoinStats[item.symbol]?.done || 0) >= MIN_TESTS_FOR_ALERT
     );
     candidates.forEach(item => {
       const key = item.symbol + '-' + interval + '-' + item.analysis.candleTime + '-' + item.analysis.direction;
@@ -395,7 +408,7 @@ export default function App() {
         new Notification('STARK TRADE AI', { body: message });
       }
     });
-  }, [alertsEnabled, scanResults, interval]);
+  }, [alertsEnabled, scanResults, interval, perCoinStats]);
 
   async function toggleAlerts() {
     if (alertsEnabled) { setAlertsEnabled(false); setAlertMessage('Alertas desativados'); return; }
@@ -471,7 +484,7 @@ export default function App() {
             visibleResults.map(item => <button className="scanRow" key={item.symbol} onClick={() => setAsset(item.baseAsset)}>
               <span className="coinName"><b>{item.baseAsset}</b><small>{item.symbol}</small></span>
               <span className="coinPrice">{item.lastPrice ? '$' + money(item.lastPrice) : '—'}<small>{item.changePct >= 0 ? '+' : ''}{Number(item.changePct || 0).toFixed(2)}% 24h</small></span>
-              <span className={'scanSignal ' + (item.analysis.direction === 'up' ? 'green' : item.analysis.direction === 'down' ? 'red' : '')}>{item.error ? 'ERRO DE DADOS' : (item.analysis.signal || 'AGUARDAR')}<small>{item.error ? item.error.slice(0, 48) : (item.analysis.score || 0) + '% critérios'}</small></span>
+              <span className={'scanSignal ' + (item.analysis.direction === 'up' ? 'green' : item.analysis.direction === 'down' ? 'red' : '')}>{item.error ? 'ERRO DE DADOS' : (item.analysis.signal || 'AGUARDAR')}<small>{item.error ? item.error.slice(0, 48) : (item.analysis.score || 0) + '% critérios · ' + (perCoinStats[item.symbol]?.done || 0) + ' testes' + ((perCoinStats[item.symbol]?.done || 0) ? ' · ' + Math.round(perCoinStats[item.symbol].wins / perCoinStats[item.symbol].done * 100) + '% acerto' : ' · sem histórico')}</small></span>
               <ChevronRight size={14}/>
             </button>)}
         </div>
@@ -498,7 +511,7 @@ export default function App() {
         {signalHistory.length === 0 ? <p className="empty">Nenhum sinal confirmado ainda. O histórico será preenchido automaticamente quando os critérios forem atendidos.</p> :
           signalHistory.slice(0, 30).map(item => <div className="trade signalTrade" key={item.id}><span><b>{item.symbol}</b><small>{item.signal} · {shortTime(item.candleTime)}</small></span><span className={item.status === 'ACERTO' ? 'green' : item.status === 'ERRO' || item.status === 'CANCELADA' ? 'red' : 'green'}>{item.status === 'PENDENTE' ? 'SINAL DETECTADO · AGUARDAR' : item.status === 'CANCELADA' ? 'ENTRADA CANCELADA' : item.status}</span></div>)}
         <button className="clear historyClear" onClick={() => { if (window.confirm('Apagar todo o histórico local de sinais?')) setSignalHistory([]); }}>Apagar histórico</button>
-        <p className="methodNote">A avaliação compara o fechamento do candle seguinte com o preço do sinal. É apenas um teste direcional de 1 candle; não reproduz payout, spread, atraso, regras ou execução da Hezilex e não representa resultado financeiro real.</p>
+        <p className="methodNote">A avaliação compara o fechamento do candle seguinte com o preço do sinal. É apenas um teste direcional de 1 candle; não reproduz payout, spread, atraso, regras ou execução da Hezilex e não representa resultado financeiro real. Os alertas ficam bloqueados para cada moeda até ela acumular pelo menos {MIN_TESTS_FOR_ALERT} sinais avaliados (acertos ou erros). A taxa por moeda é histórica e não prevê o próximo resultado.</p>
       </section>
 
       <section className="panel controls">
