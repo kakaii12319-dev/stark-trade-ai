@@ -149,6 +149,11 @@ function analyze(candles) {
   const bearishBreakout = last.close < previous.low;
   const bullPattern = bullishEngulfing || (bullishCandle && bullishBreakout);
   const bearPattern = bearishEngulfing || (bearishCandle && bearishBreakout);
+  const priorVolumes = candles.slice(-21, -1).map(c => Number(c.volume || 0)).filter(v => Number.isFinite(v) && v > 0);
+  const averageVolume = priorVolumes.length ? priorVolumes.reduce((sum, value) => sum + value, 0) / priorVolumes.length : 0;
+  const currentVolume = Number(last.volume || 0);
+  const volumeRatio = averageVolume > 0 ? currentVolume / averageVolume : 0;
+  const volumeConfirmed = priorVolumes.length >= 15 && volumeRatio >= 1.1;
   const spreadPct = Math.abs(fast - slow) / last.close * 100;
   const notSideways = spreadPct >= 0.035;
   const trendUp = fast > slow && slow > previousSlow;
@@ -157,25 +162,28 @@ function analyze(candles) {
   const macdDown = histogram < 0 && histogram < previousHistogram;
   const rsiUp = rsi >= 52 && rsi <= 68;
   const rsiDown = rsi >= 32 && rsi <= 48;
-  const bullish = notSideways && trendUp && macdUp && rsiUp && bullPattern;
-  const bearish = notSideways && trendDown && macdDown && rsiDown && bearPattern;
+  const bullish = notSideways && trendUp && macdUp && rsiUp && bullPattern && volumeConfirmed;
+  const bearish = notSideways && trendDown && macdDown && rsiDown && bearPattern && volumeConfirmed;
   const checks = [
     { label: 'Tendência EMA 9/21', up: trendUp, down: trendDown },
     { label: 'Força do MACD', up: macdUp, down: macdDown },
     { label: 'RSI em faixa adequada', up: rsiUp, down: rsiDown },
     { label: 'Candle de confirmação', up: bullPattern, down: bearPattern },
-    { label: 'Mercado sem lateralização', up: notSideways, down: notSideways }
+    { label: 'Mercado sem lateralização', up: notSideways, down: notSideways },
+    { label: 'Volume acima da média (1,1x)', up: volumeConfirmed, down: volumeConfirmed }
   ];
   const score = bullish || bearish ? 100 : Math.round(Math.max(checks.filter(c => c.up).length, checks.filter(c => c.down).length) / checks.length * 100);
   const pattern = bullishEngulfing ? 'Engolfo comprador' : bearishEngulfing ? 'Engolfo vendedor' : bullishBreakout ? 'Rompimento da máxima anterior' : bearishBreakout ? 'Rompimento da mínima anterior' : 'Sem confirmação';
   let reason = 'Sem confirmação completa. Aguarde o fechamento de novos candles; não force uma entrada.';
   if (!notSideways) reason = 'Mercado possivelmente lateral: as médias estão próximas. O STARK prefere aguardar.';
-  else if (bullish) reason = 'Tendência de alta, MACD ganhando força, RSI em faixa moderada e candle comprador confirmado no fechamento.';
-  else if (bearish) reason = 'Tendência de baixa, MACD ganhando força vendedora, RSI em faixa moderada e candle vendedor confirmado no fechamento.';
+  else if (!volumeConfirmed) reason = 'Volume insuficiente: o candle atual não superou em pelo menos 10% a média dos 20 candles anteriores. Aguarde confirmação.';
+  else if (bullish) reason = 'Tendência de alta, MACD ganhando força, RSI em faixa moderada, candle comprador e volume confirmado no fechamento.';
+  else if (bearish) reason = 'Tendência de baixa, MACD ganhando força vendedora, RSI em faixa moderada, candle vendedor e volume confirmado no fechamento.';
   return {
     signal: bullish ? 'COMPRA POTENCIAL' : bearish ? 'VENDA POTENCIAL' : 'AGUARDAR',
     direction: bullish ? 'up' : bearish ? 'down' : 'wait',
     score, rsi, fast, slow, macd, histogram, pattern, reason, checks,
+    volumeRatio, volumeConfirmed,
     candleTime: last.time, entryPrice: last.close
   };
 }
@@ -520,10 +528,11 @@ export default function App() {
           <span><Activity /> RSI (14) <b>{analysis.rsi == null ? '—' : analysis.rsi.toFixed(1)}</b></span>
           <span><TrendingUp /> MACD (12, 26, 9) <b>{analysis.histogram == null ? '—' : analysis.histogram > 0 ? 'POSITIVO' : 'NEGATIVO'}</b></span>
           <span><CandlestickChart /> Candle fechado <b>{analysis.pattern}</b></span>
+          <span><Activity /> Volume vs. média <b>{analysis.volumeRatio == null ? '—' : analysis.volumeRatio.toFixed(2) + 'x'}</b></span>
         </div>
         <div className="confirmationList"><b>CONFIRMAÇÕES</b>{analysis.checks.map(item => <div key={item.label}><span>{item.label}</span><strong className={item.up ? 'green' : item.down ? 'red' : ''}>{item.up ? 'ALTA' : item.down ? 'BAIXA' : 'PENDENTE'}</strong></div>)}</div>
         <div className="alertControls"><div><Bell size={18}/><span><b>Alertas de sinal do scanner</b><small>{alertMessage}</small></span></div><button className={alertsEnabled ? 'alertOn' : 'alertOff'} onClick={toggleAlerts}>{alertsEnabled ? <Bell size={15}/> : <BellOff size={15}/>} {alertsEnabled ? 'Desativar' : 'Ativar alertas'}</button></div>
-        <p className="methodNote">Os sinais usam candles encerrados e exigem confirmação conjunta de tendência, MACD, RSI, candle e filtro lateral. São regras experimentais, não validadas como estratégia lucrativa. Alertas não executam operações.</p>
+        <p className="methodNote">Os sinais usam candles encerrados e exigem tendência, MACD, RSI, candle, filtro lateral e volume atual pelo menos 10% acima da média dos 20 candles anteriores (com amostra mínima de 15). Sem volume suficiente, o sinal fica em AGUARDAR. São regras experimentais, não validadas como estratégia lucrativa. Alertas não executam operações.</p>
       </section>
 
       <section className="panel">
