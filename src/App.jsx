@@ -19,11 +19,12 @@ async function marketFetch(path) {
     const params = new URLSearchParams(path.slice(path.indexOf('?') + 1));
     const symbol = params.get('symbol') || 'BTCUSDT';
     const instId = symbol.endsWith('USDT') ? symbol.slice(0, -4) + '-USDT' : symbol;
-    const interval = params.get('interval') || '1m';
-    const limit = params.get('limit') || '120';
-    // OKX usa 1m como padrão; omitir bar evita rejeição do parâmetro no candle de 1 minuto.
-    const barParam = interval === '1m' ? '' : '&bar=' + encodeURIComponent(interval);
-    url = OKX + '/market/candles?instId=' + encodeURIComponent(instId) + barParam + '&limit=' + encodeURIComponent(limit);
+    const requestedInterval = params.get('interval') || '1m';
+    const interval = ['1m', '5m', '15m'].includes(requestedInterval) ? requestedInterval : '1m';
+    const requestedLimit = Number(params.get('limit') || 100);
+    const limit = String(Math.min(100, Math.max(1, Number.isFinite(requestedLimit) ? requestedLimit : 100)));
+    // Envia explicitamente um intervalo aceito pela API e limita a consulta a 100 candles.
+    url = OKX + '/market/candles?instId=' + encodeURIComponent(instId) + '&bar=' + encodeURIComponent(interval) + '&limit=' + encodeURIComponent(limit);
   } else {
     throw new Error('Consulta de mercado não reconhecida.');
   }
