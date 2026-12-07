@@ -8,19 +8,15 @@ import {
   CandlestickChart, Search, Radar, ChevronRight
 } from 'lucide-react';
 
-const API_HOSTS = ['https://data-api.binance.vision/api/v3', 'https://api.binance.com/api/v3', 'https://api1.binance.com/api/v3'];
-const WS = 'wss://data-stream.binance.vision/ws/';
-
+const WS = '';
 async function marketFetch(path) {
-  let lastError;
-  for (const host of API_HOSTS) {
-    try {
-      const response = await fetch(host + path, { cache: 'no-store' });
-      if (!response.ok) throw new Error(host + ' respondeu HTTP ' + response.status);
-      return response;
-    } catch (error) { lastError = error; }
+  const response = await fetch('/api/binance' + path, { cache: 'no-store' });
+  if (!response.ok) {
+    let detail = 'HTTP ' + response.status;
+    try { const body = await response.json(); detail = body.detail || body.error || detail; } catch {}
+    throw new Error(detail);
   }
-  throw new Error('Fontes públicas indisponíveis: ' + (lastError?.message || 'falha de rede'));
+  return response;
 }
 const INTERVALS = ['1m', '5m', '15m'];
 const STABLE_BASES = new Set(['USDT','USDC','BUSD','TUSD','FDUSD','DAI','USDP','USDE','UST','EUR','TRY','BRL','GBP','AUD','BIDR','IDRT','NGN','RUB','UAH','ZAR']);
@@ -291,70 +287,29 @@ export default function App() {
   const selectedSymbol = asset + 'USDT';
   useEffect(() => {
     let active = true;
-    let socket;
-    let reconnectTimer;
+    let timer;
     async function loadHistory() {
       try {
-        setConnection('connecting');
-        setFeedError('');
+        if (!candles.length) setConnection('connecting');
         const response = await marketFetch('/klines?symbol=' + selectedSymbol + '&interval=' + interval + '&limit=120');
-        if (!response.ok) throw new Error('Fonte respondeu HTTP ' + response.status);
         const rows = await response.json();
         if (!active) return;
         const parsed = parseCandles(rows);
         setCandles(parsed);
         setClosedCandles(parsed.filter(c => c.closed));
         setLastUpdate(new Date());
-        connect();
+        setConnection('live');
+        setFeedError('');
       } catch (error) {
         if (!active) return;
         setConnection('error');
         setFeedError(error.message || 'Não foi possível obter os dados públicos.');
-      }
-    }
-    function connect() {
-      if (!active) return;
-      try {
-        socket = new WebSocket(WS + selectedSymbol.toLowerCase() + '@kline_' + interval);
-        socket.onopen = () => { if (active) { setConnection('live'); setFeedError(''); } };
-        socket.onmessage = event => {
-          if (!active) return;
-          try {
-            const payload = JSON.parse(event.data);
-            const k = payload.k;
-            if (!k) return;
-            const candle = {
-              time: k.t, label: shortTime(k.t), open: Number(k.o), high: Number(k.h),
-              low: Number(k.l), close: Number(k.c), volume: Number(k.v), closed: Boolean(k.x)
-            };
-            setCandles(previous => {
-              const next = [...previous];
-              const index = next.findIndex(item => item.time === candle.time);
-              if (index >= 0) next[index] = candle; else next.push(candle);
-              return next.slice(-120);
-            });
-            if (candle.closed) setClosedCandles(previous => {
-              const next = [...previous];
-              const index = next.findIndex(item => item.time === candle.time);
-              if (index >= 0) next[index] = candle; else next.push(candle);
-              return next.slice(-120);
-            });
-            setLastUpdate(new Date());
-          } catch {}
-        };
-        socket.onerror = () => { if (active) setConnection('error'); };
-        socket.onclose = () => {
-          if (!active) return;
-          setConnection('reconnecting');
-          reconnectTimer = setTimeout(connect, 3500);
-        };
-      } catch {
-        setConnection('error');
-        reconnectTimer = setTimeout(connect, 5000);
+      } finally {
+        if (active) timer = setTimeout(loadHistory, 5000);
       }
     }
     loadHistory();
-    return () => { active = false; clearTimeout(reconnectTimer); if (socket) socket.close(); };
+    return () => { active = false; clearTimeout(timer); };
   }, [selectedSymbol, interval]);
 
   const pnl = trades.reduce((sum, trade) => sum + trade.pnl, 0);
