@@ -176,6 +176,7 @@ export default function App() {
 
   useEffect(() => { localStorage.setItem('stark-signal-history', JSON.stringify(signalHistory.slice(0, 500))); }, [signalHistory]);
   useEffect(() => { const timer = setInterval(() => setClockNow(Date.now()), 1000); return () => clearInterval(timer); }, []);
+  useEffect(() => { const timer = setInterval(() => { const now = Date.now(); setSignalHistory(previous => { let changed = false; const next = previous.map(item => { if (['PENDENTE', 'CONFIRMADA'].includes(item.status) && item.validUntil && now > item.validUntil) { changed = true; return { ...item, status: 'CANCELADA', cancelledAt: now, cancelReason: 'A janela de entrada terminou. O sinal não deve ser usado atrasado.' }; } return item; }); return changed ? next : previous; }); }, 1000); return () => clearInterval(timer); }, []);
   useEffect(() => { localStorage.setItem('stark-sim-trades', JSON.stringify(trades)); }, [trades]);
 
   useEffect(() => {
@@ -523,7 +524,7 @@ export default function App() {
         <div className="historyStats"><div><small>ACERTOS</small><b className="green">{historyWins}</b></div><div><small>ERROS</small><b className="red">{historyLosses}</b></div><div><small>ATIVAS</small><b>{pendingSignals}</b></div><div><small>TAXA DIRECIONAL</small><b>{signalAccuracy}%</b></div></div>
         <p className="historyCaption">Compras: {buyResults} · Vendas: {sellResults} · Sinais aguardando avaliação: {pendingSignals}</p>
         {signalHistory.length === 0 ? <p className="empty">Nenhum sinal confirmado ainda. O histórico será preenchido automaticamente quando os critérios forem atendidos.</p> :
-          signalHistory.slice(0, 30).map(item => <div className="trade signalTrade" key={item.id}><span><b>{item.symbol}</b><small>{item.signal} · {shortTime(item.candleTime)}</small></span><span className={item.status === 'ACERTO' ? 'green' : item.status === 'ERRO' ? 'red' : ''}>{item.status}</span></div>)}
+          signalHistory.slice(0, 30).map(item => <div className="trade signalTrade" key={item.id}><span><b>{item.symbol}</b><small>{item.signal} · {shortTime(item.candleTime)}</small></span><span className={item.status === 'ACERTO' ? 'green' : item.status === 'ERRO' || item.status === 'CANCELADA' ? 'red' : 'green'}>{item.status === 'CONFIRMADA' || item.status === 'PENDENTE' ? 'ENTRADA CONFIRMADA' : item.status === 'CANCELADA' ? 'ENTRADA CANCELADA' : item.status}</span></div>)}
         <button className="clear historyClear" onClick={() => { if (window.confirm('Apagar todo o histórico local de sinais?')) setSignalHistory([]); }}>Apagar histórico</button>
         <p className="methodNote">A avaliação compara o fechamento do candle seguinte com o preço do sinal. É apenas um teste direcional de 1 candle; não reproduz payout, spread, atraso, regras ou execução da Hezilex e não representa resultado financeiro real.</p>
       </section>
