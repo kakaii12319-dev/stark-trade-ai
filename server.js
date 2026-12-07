@@ -29,6 +29,7 @@ let twelveMinuteStartedAt = 0;
 let twelveMinuteRequests = 0;
 const TWELVE_SYMBOLS = new Map([
   ...['BTC','LTC','ADA','BNB','XRP','ETH','SOL','AVAX','DOGE','LINK','XLM'].map(s => [s, s + '/USD']),
+  ['BTC/USD', 'BTC/USD'],
   ...['EUR/USD','EUR/GBP','AUD/JPY','GBP/USD','AUD/CAD','USD/CAD','NZD/USD','USD/JPY','CAD/JPY','CHF/JPY','EUR/JPY','AUD/CHF','EUR/NZD','EUR/AUD','GBP/CHF','GBP/AUD','USD/AUD','GBP/JPY','USD/CHF','AUD/NZD','NZD/CHF','GBP/CAD','GBP/NZD','NZD/CAD','EUR/CHF','EUR/CAD','NZD/JPY'].map(s => [s, s]),
   ...[['Apple','AAPL'],['Netflix','NFLX'],['Meta','META'],['Tesla','TSLA'],['Microsoft','MSFT'],['McDonalds','MCD'],['Amazon','AMZN'],['PayPal','PYPL'],['Starbucks','SBUX'],['NVIDIA','NVDA'],['Disney','DIS'],['JPMorgan','JPM'],['Bank of America','BAC'],['Citigroup','C'],['Wells Fargo','WFC'],['Goldman Sachs','GS'],['Morgan Stanley','MS'],['Intel','INTC'],['Visa','V'],['IBM','IBM'],['Ford','F'],['Coca-Cola','KO'],['Nike','NKE'],['Mastercard','MA'],['Spotify','SPOT']].map(([name,symbol]) => [symbol, symbol])
 ]);
